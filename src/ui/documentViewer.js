@@ -239,33 +239,70 @@ async function loadPdfDocument(pdfSrc, catalogId = '') {
             if (token !== pdfLoadToken || !isDocumentViewerOpen()) return;
 
             let pdfBytes = null;
+            let lastFetchFailure = '';
 
             if (resolved.localBase64) {
                 pdfBytes = base64ToUint8Array(resolved.localBase64);
             }
 
-            if (!pdfBytes) {
-                const response = await fetch(resolved.url, { cache: 'no-cache' });
+            const fetchPdfBuffer = async (targetUrl) => {
+                const response = await fetch(targetUrl, { cache: 'no-cache' });
                 const ctype = (response.headers.get('content-type') || '').toLowerCase();
-                if (response.ok && !ctype.includes('text/html')) {
-                    const buffer = await response.arrayBuffer();
-                    if (buffer && buffer.byteLength > 0) {
-                        pdfBytes = new Uint8Array(buffer);
+                if (!response.ok) {
+                    lastFetchFailure = `HTTP ${response.status} en ${targetUrl}`;
+                    return null;
+                }
+                if (ctype.includes('text/html')) {
+                    lastFetchFailure = `Respuesta HTML inesperada en ${targetUrl}`;
+                    return null;
+                }
+                const buffer = await response.arrayBuffer();
+                if (!buffer || buffer.byteLength === 0) {
+                    lastFetchFailure = `Archivo vacío en ${targetUrl}`;
+                    return null;
+                }
+                return new Uint8Array(buffer);
+            };
+
+            if (!pdfBytes) {
+                pdfBytes = await fetchPdfBuffer(resolved.url);
+                if (!pdfBytes && srcStr) {
+                    const fallbackUrl = resolveVersionedAssetUrl(srcStr, Date.now());
+                    if (fallbackUrl && fallbackUrl !== resolved.url) {
+                        pdfBytes = await fetchPdfBuffer(fallbackUrl);
                     }
                 }
             }
 
             if (!pdfBytes) {
-                throw new Error(`No se pudo obtener el PDF (${resolved.url})`);
+                throw new Error(lastFetchFailure || `No se pudo obtener el PDF (${resolved.url})`);
             }
 
             if (token !== pdfLoadToken || !isDocumentViewerOpen()) return;
             pdfLoadingTask = pdfjsLib.getDocument({
-                data: pdfBytes
+                data: pdfBytes.slice()
             });
         }
 
-        const loadedDoc = await pdfLoadingTask.promise;
+        let loadedDoc;
+        try {
+            loadedDoc = await pdfLoadingTask.promise;
+        } catch (pdfParseErr) {
+            if (srcStr.startsWith('data:') || srcStr.startsWith('blob:')) {
+                throw pdfParseErr;
+            }
+            const resolvedRetry = await resolveDocumentAsset({ catalogId, defaultSrc: srcStr });
+            const retryBytes = resolvedRetry.localBase64
+                ? base64ToUint8Array(resolvedRetry.localBase64)
+                : await fetch(resolvedRetry.url, { cache: 'no-store' }).then((r) => r.ok ? r.arrayBuffer() : null).then((b) => b ? new Uint8Array(b) : null);
+            if (!retryBytes) throw pdfParseErr;
+            pdfLoadingTask = pdfjsLib.getDocument({
+                data: retryBytes,
+                useWasm: false,
+                disableWorkerRendering: true
+            });
+            loadedDoc = await pdfLoadingTask.promise;
+        }
 
         if (token !== pdfLoadToken || !isDocumentViewerOpen()) {
             try { loadedDoc.destroy(); } catch (_) {}
@@ -280,7 +317,8 @@ async function loadPdfDocument(pdfSrc, catalogId = '') {
     } catch (err) {
         if (token !== pdfLoadToken) return;
         console.error('Error cargando PDF en visor modal:', err);
-        setPdfStatus('No se pudo cargar este documento PDF dentro del visor.', true);
+        const detail = err?.message ? ` (${err.message})` : '';
+        setPdfStatus(`No se pudo cargar este documento PDF dentro del visor.${detail}`, true);
     }
 }
 

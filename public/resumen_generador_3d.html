@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Resumen del Sistema Generador 3D (Three.js r128)</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      line-height: 1.65;
+    }
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 32px 20px 64px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 28px;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .btn {
+      display: inline-block;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 14px;
+      text-decoration: none;
+      cursor: pointer;
+      border: none;
+    }
+    .btn-primary { background: #3b82f6; color: #fff; }
+    .btn-secondary { background: #334155; color: #f8fafc; }
+    h1 { font-size: 1.9rem; color: #f8fafc; margin-top: 0; }
+    h2 { font-size: 1.35rem; color: #93c5fd; margin-top: 32px; border-bottom: 1px solid #334155; padding-bottom: 6px; }
+    h3 { font-size: 1.08rem; color: #cbd5e1; margin-top: 20px; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 14px; }
+    th, td { border: 1px solid #334155; padding: 10px 12px; text-align: left; vertical-align: top; }
+    th { background: #1e293b; color: #f8fafc; }
+    code { background: #1e293b; padding: 2px 6px; border-radius: 5px; font-size: 0.9em; color: #fde68a; }
+    pre { background: #020617; border: 1px solid #334155; padding: 14px; border-radius: 8px; overflow-x: auto; }
+    pre code { background: none; padding: 0; color: #a7f3d0; }
+    @media print {
+      body { background: #fff; color: #111; }
+      .toolbar { display: none; }
+      h1, h2, h3 { color: #111; }
+      code, pre { background: #f1f5f9; color: #111; border-color: #cbd5e1; }
+      th { background: #e2e8f0; color: #111; }
+      th, td { border-color: #cbd5e1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="toolbar">
+      <div><strong>Documento técnico · Generador 3D Three.js r128</strong></div>
+      <div class="actions">
+        <a class="btn btn-primary" href="./resumen_generador_3d.md" download="resumen_sistema_generador_3d.md">Descargar Markdown (.md)</a>
+        <button class="btn btn-secondary" onclick="window.print()">Guardar como PDF / Imprimir</button>
+      </div>
+    </div>
+
+    <h1>Sistema de Generación de Modelos 3D (Three.js r128)</h1>
+    <p>Resumen completo del funcionamiento interno y guía de puesta en marcha.</p>
+
+    <h2>1. Visión general de la arquitectura</h2>
+    <p>El generador transforma descripciones en español (por ejemplo, <em>"caballero dorado con espada en la derecha y escudo en la izquierda"</em> o <em>"silla de madera con cojín rojo sin brazos"</em>) en un <code>THREE.Group</code> ejecutable y compatible estrictamente con <strong>Three.js r128</strong> (sin geometrías posteriores como <code>CapsuleGeometry</code> o <code>RoundedBoxGeometry</code>).</p>
+    <table>
+      <thead>
+        <tr><th>Módulo</th><th>Responsabilidad</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>src/systems/semanticLexiconResolver.js</code></td><td>Normalización en español, detección de negaciones (<code>sin ...</code>), léxico de <strong>127 arquetipos</strong> (<code>CONCEPT_LEXICON</code>), desambiguación contextual, tolerancia a erratas y planificador compuesto multi-objeto (<code>parseSpanishPromptPlan</code>).</td></tr>
+        <tr><td><code>src/systems/threeGeneratorEngine.js</code></td><td>Orquestador de resolución en cascada (<code>generateThreeModelFromPrompt</code>), extracción aislada de colores por cláusula, colores por parte (<code>partColors</code>), modificadores globales de material (<code>applyClauseMaterialModifiers</code>) y composición espacial <code>Box3</code>.</td></tr>
+        <tr><td><code>src/systems/threeProceduralLibrary.js</code></td><td>Librería procedural en Three.js r128 para los <strong>127 arquetipos</strong> y variantes, además del compositor por atributos (<code>buildAttributeComposedModel</code>) para conceptos abiertos.</td></tr>
+        <tr><td><code>src/systems/localSemanticEmbeddings.js</code> y <code>src/systems/localOllamaClient.js</code></td><td>Capas opcionales de IA: embeddings locales en navegador con <code>@huggingface/transformers</code> (127/127 descripciones en <code>CONCEPT_DESCRIPTIONS_ES</code>) y síntesis de código con <strong>Ollama</strong> local en PC.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>2. Cómo funciona paso a paso</h2>
+    <h3>Paso 1: Análisis semántico y planificador compuesto</h3>
+    <ol>
+      <li><strong>Normalización y morfología segura:</strong> limpia acentos y gestiona plurales/diminutivos sin colisiones de raíces cortas.</li>
+      <li><strong>Negaciones encadenadas (<code>sin ...</code>):</strong> detecta partes omitidas (<code>sin brazos</code>, <code>sin respaldo</code>, <code>sin ruedas</code>, <code>sin techo</code>, <code>sin cabecero</code>, <code>sin almohada</code>, <code>sin manta</code>, <code>sin libros</code>, <code>sin cuerdas</code>, <code>sin piernas</code>, <code>sin cabeza</code>, <code>sin antenas</code>, <code>sin puerta</code>, <code>sin chimenea</code>, <code>sin ventanas</code>, <code>sin torres</code>, <code>sin brillo</code>).</li>
+      <li><strong>Desambiguación y ámbito de piezas:</strong> distingue sustantivos ambiguos (<em>cascos</em>, <em>llave</em>, <em>rosa</em>, <em>bajo</em>, <em>café</em>) y limita los sustantivos de subparte al objeto padre adecuado.</li>
+      <li><strong>Plan compuesto:</strong> divide cláusulas por conectores (<code>con</code>, <code>y</code>, <code>encima</code>, <code>debajo</code>, <code>alrededor</code>, <code>en la derecha/izquierda</code>), cantidades, escalas y parejas automáticas (<code>espada + escudo</code>, <code>taza + plato</code>).</li>
+    </ol>
+
+    <h3>Paso 2: Paleta, colores por parte y modificadores de material</h3>
+    <ol>
+      <li><strong>Aislamiento por cláusula:</strong> evita que el color de un detalle (p. ej. un rubí rojo en la guarda) contamine el resto de la pieza.</li>
+      <li><strong>Colores por zona (<code>partColors</code>):</strong> soporta <code>blade</code>, <code>hilt</code>, <code>guard</code>, <code>handle</code>, <code>roof</code>, <code>door</code>, <code>seat</code>, <code>back</code>, <code>gem</code>, <code>light</code>, <code>eyes</code>, <code>wheels</code>, etc.</li>
+      <li><strong>Modificadores de material:</strong> aplica acabados (<code>madera</code>, <code>metal</code>, <code>oro</code>, <code>plata</code>, <code>piedra</code>, <code>cristal</code>, <code>neón</code>) y emisión o apagado (<code>sin brillo</code>) preservando colores por pieza.</li>
+    </ol>
+
+    <h3>Paso 3: Resolución en cascada</h3>
+    <ol>
+      <li>Diccionario enseñado + Léxico local (exacto, contexto, puntuación y tolerancia a erratas).</li>
+      <li>Búsqueda online opcional con caché local en <code>localStorage</code> (sin API keys).</li>
+      <li>IA Semántica Local opcional con <code>@huggingface/transformers</code> sobre las 127 descripciones.</li>
+      <li>Compositor geométrico por atributos si no hay coincidencia exacta.</li>
+      <li>Ollama local opcional en PC para síntesis de código libre en r128.</li>
+    </ol>
+
+    <h3>Paso 4: Geometría r128 y composición <code>Box3</code></h3>
+    <p>Todos los modelos se construyen con primitivas r128 apoyando las piezas de suelo en <code>y &gt;= 0</code>, se ensamblan mediante <code>THREE.Box3</code> y se instancian con <code>new Function('THREE', code)</code>.</p>
+
+    <h2>3. Catálogo actual y variantes destacadas</h2>
+    <ul>
+      <li><strong>127 arquetipos</strong> con paridad <strong>127/127</strong> en descripciones.</li>
+      <li><strong>Modelos nuevos o separados:</strong> caldero, camión / bomberos / ambulancia, moto / patinete, helicóptero, anillo, faro, tienda de campaña, molino de viento, yunque, volcán, telescopio, araña, serpiente / cobra, caballero y pico de minero.</li>
+      <li><strong>Variantes:</strong> coche descapotable y de policía, pera, arco con flecha, silla de madera con cojín, alfombra redonda o rectangular.</li>
+    </ul>
+
+    <h2>4. Qué hacer para ponerlo en marcha</h2>
+    <h3>Modo base (listo para usar, 100 % local sin API keys)</h3>
+    <ol>
+      <li>Arranca con <code>npm run dev</code> (puerto <code>3000</code>) o abre la aplicación.</li>
+      <li>Pulsa <strong>F9</strong> o <strong>Ctrl + Shift + D</strong> (o el botón flotante de desarrollo) para abrir el panel <code>DevSuite</code> y entra en la pestaña <strong>Generador 3D</strong>.</li>
+      <li>Comprueba que <code>DEV_CONFIG.enabled = true</code> en <code>src/config/devConfig.js</code> y que accedes desde un entorno local o dominio autorizado por <code>isLocalEditorRuntime()</code>.</li>
+    </ol>
+
+    <h3>Opciones avanzadas (IA neuronal u Ollama local)</h3>
+    <ul>
+      <li><strong>Transformers.js:</strong> activa el interruptor de IA Semántica Local en la pestaña del Generador 3D (la primera vez descarga los pesos desde internet y luego los cachea).</li>
+      <li><strong>Ollama local en PC:</strong></li>
+    </ul>
+    <pre><code>ollama pull qwen2.5-coder:7b
+OLLAMA_ORIGINS="*" ollama serve</code></pre>
+    <p>Después activa <strong>Ollama Local</strong> en el propio panel del Generador 3D (por defecto usa <code>http://localhost:11434</code>).</p>
+
+    <h3>Compilación y publicación en producción</h3>
+    <pre><code>npm install
+npm run lint
+npm run build</code></pre>
+    <p>Si vas a publicar una versión final sin herramientas de desarrollo para jugadores, cambia <code>DEV_CONFIG.enabled</code> a <code>false</code> en <code>src/config/devConfig.js</code>.</p>
+  </div>
+</body>
+</html>

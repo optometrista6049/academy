@@ -1356,77 +1356,179 @@ export const DEFAULT_3D_PRESETS = ${JSON.stringify(customItems, null, 4)};
               return res.end('Method Not Allowed');
             }
 
-            if (!process.env.GEMINI_API_KEY) {
-              res.statusCode = 422;
+            const sendJson = (status: number, payload: Record<string, unknown>) => {
+              res.statusCode = status;
               res.setHeader('Content-Type', 'application/json');
-              return res.end(JSON.stringify({ fallback: true }));
+              return res.end(JSON.stringify(payload));
+            };
+
+            if (!process.env.GEMINI_API_KEY) {
+              return sendJson(503, {
+                error: 'Falta configurar GEMINI_API_KEY en Settings > Secrets.',
+                code: 'MISSING_API_KEY'
+              });
             }
 
             try {
               const body = await readRequestBody(req);
-              const { prompt, socket = 'rightHand' } = JSON.parse(body || '{}');
-              if (!prompt) {
-                res.statusCode = 400;
-                res.setHeader('Content-Type', 'application/json');
-                return res.end(JSON.stringify({ error: 'Prompt es requerido' }));
+              const { prompt, socket = 'rightHand', repairError, previousCode } = JSON.parse(body || '{}');
+              const cleanPrompt = String(prompt || '').trim();
+              if (!cleanPrompt) {
+                return sendJson(400, { error: 'El prompt es obligatorio.' });
               }
 
-              if (process.env.GEMINI_API_KEY) {
-                  try {
-                    const { GoogleGenAI } = await import('@google/genai');
-                    const ai = new GoogleGenAI({
-                      apiKey: process.env.GEMINI_API_KEY,
-                      httpOptions: {
-                        headers: {
-                          'User-Agent': 'aistudio-build',
-                        },
-                      },
-                    });
-                    const systemInstruction = `Eres un experto programador de Three.js para un videojuego 3D.
-Tu objetivo es generar código JavaScript puro para Three.js que construya un objeto 3D a escala real métrica (entre 0.15m y 0.70m de tamaño, adecuado para que un robot lo sostenga en la mano o lleve en la espalda).
+              const { GoogleGenAI, Type, ThinkingLevel } = await import('@google/genai');
+              const ai = new GoogleGenAI({
+                apiKey: process.env.GEMINI_API_KEY,
+                httpOptions: {
+                  headers: {
+                    'User-Agent': 'aistudio-build',
+                  },
+                },
+              });
 
-REGLAS DE CÓDIGO THREE.JS:
-1. El código se ejecuta dentro de una función con argumento 'THREE'.
-2. NO uses imports ni require.
-3. El código DEBE retornar siempre una instancia de THREE.Group o THREE.Object3D (ej: return group;).
-4. Usa THREE.Group(), geometrías estándar (BoxGeometry, CylinderGeometry, SphereGeometry, TorusGeometry, ConeGeometry, etc.).
-5. Usa THREE.MeshStandardMaterial con color, metalness, roughness, emissive, emissiveIntensity.
-6. Devuelve ÚNICAMENTE un objeto JSON válido con la siguiente estructura:
-{
-  "name": "Nombre corto del objeto (max 25 caracteres)",
-  "icon": "Un único emoji representativo (ej: ⚔️, 🛡️, 🏮, 🔮, 📻, 🎒)",
-  "socket": "${socket}",
-  "code": "El código JS que crea los meshes, los añade a un THREE.Group() y hace return group;",
-  "explanation": "Breve explicación del modelo"
-}`;
+              const normalizedForKind = cleanPrompt
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '');
 
-                    const result = await ai.models.generateContent({
-                      model: 'gemini-4-hydrogen',
-                      contents: `Genera el modelo 3D Three.js para el prompt: "${prompt}". Socket sugerido: ${socket}.`,
-                      config: {
-                        systemInstruction,
-                        responseMimeType: 'application/json'
-                      }
-                    });
+              const isArchitecturalOrScene = /\b(cabana|casa|caseta|muro|pared|murete|tapia|torre|puente|edificio|choza|refugio|cobertizo|templo|castillo|molino|invernadero|fuente|estatua|monumento|banco|mesa|silla|cama|armario|estanteria|pozo|cerca|valla|porton|pergola|quiosco|kiosco|carpa|arbol|portal|arco|escalera)\b/.test(normalizedForKind);
 
-                    const parsed = JSON.parse(result.text || '{}');
-                    if (parsed && parsed.code) {
-                      res.setHeader('Content-Type', 'application/json');
-                      return res.end(JSON.stringify(parsed));
+              const socketNote = isArchitecturalOrScene
+                ? `ESTRUCTURA / ESCENARIO INDEPENDIENTE: NO lo encojas a escala de mano aunque el socket sugerido sea "${socket}". Modélalo apoyado limpiamente sobre el suelo (minY = 0, ninguna vértice debajo de y = 0), centrado en X=0 y Z=0, con escala realista (aprox. 1.2m a 2.6m de ancho/alto para edificios/muros o 0.6m a 1.3m para mobiliario).`
+                : socket === 'leftHand' || socket === 'rightHand'
+                  ? `Objeto equipable en mano (${socket}): escala aprox. 0.25m-0.75m, agarre centrado cerca de (0,0,0).`
+                  : socket === 'back'
+                    ? `Objeto para espalda (back): escala aprox. 0.35m-0.85m, centrado en (0,0,0).`
+                    : socket === 'head'
+                      ? `Objeto para cabeza (head): escala aprox. 0.20m-0.45m, centrado en (0,0,0).`
+                      : `Objeto independiente: apoyado limpiamente sobre el suelo (y >= 0), centrado en X=0 y Z=0.`;
+
+              const systemInstruction = `Eres un experto arquitecto 3D y programador de Three.js (versión r128) para un videojuego 3D.
+Construye modelos 3D limpios, simétricos, con acabados profesionales y siluetas inmediatamente reconocibles.
+
+REGLAS OBLIGATORIAS DE THREE.JS r128:
+1. El código se ejecuta dentro de \`new Function('THREE', code)\`. NO uses \`import\`, \`export\`, \`require\`, ni crees \`scene\`, \`camera\` o \`renderer\`.
+2. Compatibilidad ESTRICTA con Three.js r128: NO uses \`CapsuleGeometry\`, NO uses \`RoundedBoxGeometry\`, NO uses \`MeshPhysicalMaterial\`.
+   Usa únicamente geometrías estándar r128: \`BoxGeometry\`, \`CylinderGeometry\`, \`SphereGeometry\`, \`TorusGeometry\`, \`ConeGeometry\`, \`OctahedronGeometry\`, \`TubeGeometry\`, \`LatheGeometry\`, \`ExtrudeGeometry\`.
+3. Crea \`const group = new THREE.Group();\` y añade entre 12 y 34 mallas bien proporcionadas usando \`THREE.MeshStandardMaterial\` con \`color\`, \`metalness\`, \`roughness\` realistas (madera/piedra con roughness 0.72-0.95 y metalness 0.02-0.08; metales con metalness 0.8-0.95; vidrios emisivos cálidos o semitransparentes).
+4. PROHIBICIONES GEOMÉTRICAS CRÍTICAS:
+   - PROHIBIDO simular triángulos, hastiales, frontones o arcos apilando cajas en escalera ("escalera de cajas"). Para hastiales triangulares, tejados inclinados complejos o arcos, usa SIEMPRE \`new THREE.Shape()\` + \`new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false })\` y ajusta sus dimensiones exactamente al ángulo del tejado para que NO sobresalga por encima.
+   - PROHIBIDO el z-fighting o caras coplanares idénticas: nunca coloques dos mallas a la misma coordenada exacta en una cara. Separa marcos, puertas, ventanas, carteles y listones al menos \`0.012m\` hacia fuera respecto a la pared, y usa postes de esquina o desplazamientos ligeros para que listones perpendiculares no se solapen en las esquinas.
+   - Si el prompt pide listones, tablas, troncos, piedras o ladrillos: DEJA huecos físicos visibles entre piezas (\`0.015m\` a \`0.025m\`), alterna ligeramente el tono de color (variación sutil HSL/RGB entre piezas) y coloca un núcleo interior oscuro o mortero ligeramente retraído para dar profundidad real.
+   - Edificios/cabañas deben verse bien en 360°: incluye zócalo/base en \`y = 0\`, tejado a dos aguas con alero sobresaliente, puerta enmarcada con dintel y picaporte unido a la hoja, y ventanas con marco en fachada y laterales.
+5. ${socketNote}
+6. El código DEBE terminar siempre con \`return group;\`.
+7. Responde únicamente mediante el esquema JSON solicitado.`;
+
+              const contents = repairError && previousCode
+                ? `Corrige este código Three.js r128 para el prompt "${cleanPrompt}" (socket: ${socket}).
+Error de ejecución en Three.js r128: ${String(repairError)}
+Código previo que falló:
+\`\`\`js
+${String(previousCode)}
+\`\`\`
+Devuelve el objeto JSON completo con el código corregido y funcional en r128 terminando en \`return group;\`.`
+                : `Genera el modelo 3D Three.js r128 detallado y sin solapamientos ni cajas en escalera para este prompt: "${cleanPrompt}". Socket sugerido: ${socket}.`;
+
+              const responseSchema = {
+                type: Type.OBJECT,
+                properties: {
+                  name: { type: Type.STRING, description: 'Nombre corto del objeto en español (máximo 30 caracteres)' },
+                  icon: { type: Type.STRING, description: 'Un único emoji representativo' },
+                  socket: { type: Type.STRING, description: 'Socket recomendado: rightHand, leftHand, back o head' },
+                  code: { type: Type.STRING, description: 'Código JavaScript puro compatible con Three.js r128 que crea const group = new THREE.Group() y termina con return group;' },
+                  explanation: { type: Type.STRING, description: 'Breve explicación en español del modelo generado' }
+                },
+                required: ['name', 'icon', 'socket', 'code', 'explanation']
+              };
+
+              const attemptsPlan: Array<{ model: string; thinkingLevel: any; delayAfterMs: number }> = [
+                { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.MEDIUM, delayAfterMs: 800 },
+                { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.MEDIUM, delayAfterMs: 600 },
+                { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.LOW, delayAfterMs: 700 },
+                { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.LOW, delayAfterMs: 0 }
+              ];
+
+              let result: any = null;
+              let lastErr: any = null;
+              let usedModel = 'gemini-4-hydrogen';
+
+              for (let i = 0; i < attemptsPlan.length; i++) {
+                const step = attemptsPlan[i];
+                try {
+                  usedModel = step.model;
+                  result = await ai.models.generateContent({
+                    model: step.model,
+                    contents,
+                    config: {
+                      systemInstruction,
+                      thinkingConfig: { thinkingLevel: step.thinkingLevel },
+                      responseMimeType: 'application/json',
+                      responseSchema
                     }
-                  } catch (geminiErr) {
-                    console.warn('[Vite API] Gemini call error:', geminiErr);
+                  });
+                  lastErr = null;
+                  break;
+                } catch (callErr: any) {
+                  lastErr = callErr;
+                  const errMsg = String(callErr?.message || callErr || '');
+                  const isTransient = Number(callErr?.status) === 503 || /\b503\b|UNAVAILABLE|high demand|overloaded/i.test(errMsg);
+                  if (!isTransient || i === attemptsPlan.length - 1) break;
+                  if (step.delayAfterMs > 0) {
+                    await new Promise(resolve => setTimeout(resolve, step.delayAfterMs));
                   }
                 }
-
-                res.statusCode = 422;
-                res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify({ fallback: true }));
-              } catch (err) {
-                res.statusCode = 500;
-                res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify({ error: String(err) }));
               }
+              if (lastErr) throw lastErr;
+
+              const rawText = (result?.text ?? '').trim();
+              if (!rawText) {
+                return sendJson(502, { error: 'Gemini devolvió una respuesta vacía.' });
+              }
+
+              const parsed = JSON.parse(rawText);
+              if (!parsed || !parsed.code) {
+                return sendJson(502, { error: 'La respuesta JSON de Gemini no incluye código Three.js.' });
+              }
+
+              return sendJson(200, {
+                ...parsed,
+                model: usedModel
+              });
+            } catch (err: any) {
+              console.warn('[Vite API] /api/generate-3d error:', err);
+              const statusCode = Number(err?.status || err?.statusCode || 500);
+              const msg = String(err?.message || err || 'Error desconocido en Gemini API');
+              if (statusCode === 403 || statusCode === 400 || /PERMISSION_DENIED|API_KEY_INVALID|API key not valid/i.test(msg)) {
+                return sendJson(statusCode === 400 ? 400 : 403, {
+                  error: 'La API key de Gemini no es válida o no tiene permisos. Revísala o selecciónala en Settings > Secrets.',
+                  code: 'API_KEY_ERROR',
+                  details: msg
+                });
+              }
+              if (statusCode === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
+                return sendJson(429, {
+                  error: 'Se ha alcanzado el límite de cuota de Gemini API (429 RESOURCE_EXHAUSTED). Puedes esperar unos momentos o revisar tu clave en Settings > Secrets.',
+                  code: 'RESOURCE_EXHAUSTED',
+                  details: msg
+                });
+              }
+              if (statusCode === 503 || /\b503\b|UNAVAILABLE|high demand|overloaded/i.test(msg)) {
+                return sendJson(503, {
+                  error: 'El modelo Gemini está experimentando alta demanda temporal (503 UNAVAILABLE). Vuelve a intentarlo en unos segundos.',
+                  code: 'UNAVAILABLE',
+                  details: msg
+                });
+              }
+              if (statusCode === 404 || /NOT_FOUND/i.test(msg)) {
+                return sendJson(404, {
+                  error: `Modelo Gemini no encontrado o no disponible: ${msg}`,
+                  code: 'NOT_FOUND'
+                });
+              }
+              return sendJson(500, { error: msg });
+            }
           });
         },
         closeBundle() {

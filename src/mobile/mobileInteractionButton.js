@@ -1,9 +1,7 @@
 import {
-
     isMobileDevice
-
-}
-from '../utils/deviceDetection.js';
+} from '../utils/deviceDetection.js';
+import { resolveVersionedAssetUrl } from '../systems/repoAssetResolver.js';
 
 let button = null;
 let label = null;
@@ -106,7 +104,7 @@ export function createMobileInteractionButton(onInteract){
     button.innerHTML =
         `<img
             id="mobileInteractionIcon"
-            src="./assets/ui/icons/talk.svg"
+            src="${resolveVersionedAssetUrl('assets/ui/icons/talk.svg')}"
             width="64"
             height="64"
             alt="Interacción"
@@ -199,13 +197,13 @@ export function showMobileInteractionButton(text = '', type = 'talk'){
 
     if (iconImg && nextType !== currentType) {
         if (nextType === 'pickup') {
-            iconImg.src = './assets/ui/icons/pickup_hand.svg';
+            iconImg.src = resolveVersionedAssetUrl('assets/ui/icons/pickup_hand.svg');
             iconImg.alt = 'Recoger objeto';
         } else if (nextType === 'object') {
-            iconImg.src = './assets/ui/icons/interact_object.svg';
+            iconImg.src = resolveVersionedAssetUrl('assets/ui/icons/interact_object.svg');
             iconImg.alt = 'Examinar objeto';
         } else {
-            iconImg.src = './assets/ui/icons/talk.svg';
+            iconImg.src = resolveVersionedAssetUrl('assets/ui/icons/talk.svg');
             iconImg.alt = 'Hablar';
         }
         currentType = nextType;

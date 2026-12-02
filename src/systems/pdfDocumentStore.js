@@ -383,13 +383,17 @@ export function resolveFilenameForCatalogId(catalogId) {
 
     const localTs = Number(localBind?.updatedAt) || 0;
     const manifestTs = Number(manifestMatch?.updatedAt) || 0;
+    const buildTs = getRepoBuildTimestamp();
+    const effectiveManifestTs = Math.max(manifestTs, buildTs);
 
-    if (localBind && localTs > manifestTs) {
+    if (localBind && localTs > effectiveManifestTs) {
         if (localBind.filename) {
+            const localRec = getLocalPdfRecord(localBind.filename);
+            const hasActiveLocalBytes = Boolean(localRec && localRec.base64Data && Number(localRec.updatedAt) > buildTs + 1500);
             const existsInRepo = Boolean(
                 serverManifest[localBind.filename] ||
                 getRepoAssetHashInfo(`assets/docs/${localBind.filename}`) ||
-                getLocalPdfRecord(localBind.filename)
+                hasActiveLocalBytes
             );
             if (existsInRepo) {
                 return localBind.filename;

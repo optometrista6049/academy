@@ -43,6 +43,16 @@ import {
     getGlbFromLocalCache,
     normalizeCustomModelUrl
 } from '../systems/worldObjectsManager.js';
+import {
+    getGitHubConfig,
+    saveGitHubConfig,
+    clearGitHubToken,
+    parseOwnerRepo,
+    buildGitHubUploadFolderUrl,
+    fetchGitHubRepoState,
+    collectLocalAssetsForGitHub,
+    publishAssetsToGitHub
+} from '../systems/githubPublisher.js';
 
 const LOGO_ASSET_PATH = 'assets/ui/monteserin_academy_logo_clean.png';
 const CARNET_ASSET_PATH = 'assets/ui/ASPIRANTE.jpg';
@@ -63,6 +73,7 @@ const DEFAULT_KNOWN_PDF_META = {
 let existingServerPdfs = [];
 let existingModelsList = [];
 let liveRepoStatusCache = null;
+let remoteGithubDiffCache = null;
 
 function normalizeMissionId(rawId) {
     const val = String(rawId || '').trim();
@@ -278,6 +289,8 @@ function describeDocPendingReason(doc, linked, baselineManifest) {
 export function renderAssetManagerTab(container) {
     const initialLogoUrl = resolveVersionedAssetUrl(LOGO_ASSET_PATH) || LOGO_ASSET_PATH;
     const initialCarnetUrl = resolveVersionedAssetUrl(CARNET_ASSET_PATH) || CARNET_ASSET_PATH;
+    const initialGhCfg = getGitHubConfig();
+    const initialManualGhUrl = buildGitHubUploadFolderUrl(initialGhCfg.ownerRepo, initialGhCfg.branch, 'public/assets/docs');
 
     container.innerHTML = `
         <div id="devRepoGlobalBanner" class="devRepoGlobalBanner ok">
@@ -289,6 +302,77 @@ export function renderAssetManagerTab(container) {
                     📋 Copiar instrucción para AI Studio
                 </button>
             </div>
+        </div>
+
+        <div id="devGithubPanel" class="devGithubPanel">
+            <div class="devGithubHeader">
+                <div class="devGithubTitle">
+                    <span>🚀 Publicación Directa a GitHub (1 Clic)</span>
+                    <span class="devSlotBadge">OPCIÓN 1</span>
+                </div>
+                <span class="devGithubSecurityNote">
+                    🔒 Tu token se guarda solo en tu navegador (<code>localStorage</code>), nunca en el código ni en GitHub.
+                </span>
+            </div>
+
+            <div class="devGithubGrid">
+                <div class="devGithubField">
+                    <label for="devGhRepoInput">Repositorio GitHub (<code>usuario/repo</code> o URL):</label>
+                    <input
+                        type="text"
+                        id="devGhRepoInput"
+                        class="devInputText"
+                        value="${escapeHtml(initialGhCfg.ownerRepo)}"
+                        placeholder="ej: tuusuario/monteserin-academy"
+                        autocomplete="off"
+                    />
+                </div>
+                <div class="devGithubField">
+                    <label for="devGhBranchInput">Rama:</label>
+                    <input
+                        type="text"
+                        id="devGhBranchInput"
+                        class="devInputText"
+                        value="${escapeHtml(initialGhCfg.branch || 'main')}"
+                        placeholder="main"
+                        autocomplete="off"
+                    />
+                </div>
+                <div class="devGithubField">
+                    <label for="devGhTokenInput">Fine-Grained Token (<code>Contents: Read and write</code>):</label>
+                    <input
+                        type="password"
+                        id="devGhTokenInput"
+                        class="devInputText"
+                        value="${escapeHtml(initialGhCfg.token)}"
+                        placeholder="github_pat_..."
+                        autocomplete="off"
+                    />
+                </div>
+            </div>
+
+            <div class="devGithubActions">
+                <button type="button" id="devGhCheckBtn" class="devSecondaryBtn">
+                    🔍 Comprobar estado en GitHub
+                </button>
+                <button type="button" id="devGhPublishBtn" class="devActionBtn">
+                    🚀 Publicar cambios a GitHub
+                </button>
+                <button type="button" id="devGhForgetBtn" class="devSecondaryBtn" style="display:${initialGhCfg.token ? 'inline-flex' : 'none'};">
+                    🗑️ Olvidar token
+                </button>
+                <a
+                    id="devGhManualUploadLink"
+                    href="${escapeHtml(initialManualGhUrl)}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="devPdfMiniBtn"
+                    title="Alternativa sin token: subir manualmente los archivos descargados a GitHub">
+                    📂 Subir manual en GitHub
+                </a>
+            </div>
+
+            <div id="devGhStatusBox" class="devGithubStatus"></div>
         </div>
 
         <div class="devSlotGrid">
@@ -313,8 +397,8 @@ export function renderAssetManagerTab(container) {
                     📁 Seleccionar nuevo logotipo
                     <input type="file" id="devLogoInput" accept="image/png, image/svg+xml" style="display:none;" />
                 </label>
-                <button type="button" id="devLogoDownloadBtn" class="devSecondaryBtn" style="display:none;">
-                    📦 Descargar PNG para GitHub
+                <button type="button" id="devLogoDownloadBtn" class="devSecondaryBtn">
+                    ⬇️ Descargar PNG para GitHub
                 </button>
                 <div id="devLogoStatus" class="devStatusMsg"></div>
             </div>
@@ -340,8 +424,8 @@ export function renderAssetManagerTab(container) {
                     📁 Seleccionar nuevo carnet oficial
                     <input type="file" id="devCarnetInput" accept="image/jpeg, image/jpg" style="display:none;" />
                 </label>
-                <button type="button" id="devCarnetDownloadBtn" class="devSecondaryBtn" style="display:none;">
-                    📦 Descargar JPG para GitHub
+                <button type="button" id="devCarnetDownloadBtn" class="devSecondaryBtn">
+                    ⬇️ Descargar JPG para GitHub
                 </button>
                 <div id="devCarnetStatus" class="devStatusMsg"></div>
             </div>
@@ -511,6 +595,16 @@ function setupUnifiedAssetManager() {
     const globalBanner = document.getElementById('devRepoGlobalBanner');
     const copyGlobalPromptBtn = document.getElementById('devCopyGlobalSyncPromptBtn');
 
+    // Publicador Directo a GitHub (Opción 1)
+    const ghRepoInput = document.getElementById('devGhRepoInput');
+    const ghBranchInput = document.getElementById('devGhBranchInput');
+    const ghTokenInput = document.getElementById('devGhTokenInput');
+    const ghCheckBtn = document.getElementById('devGhCheckBtn');
+    const ghPublishBtn = document.getElementById('devGhPublishBtn');
+    const ghForgetBtn = document.getElementById('devGhForgetBtn');
+    const ghManualUploadLink = document.getElementById('devGhManualUploadLink');
+    const ghStatusBox = document.getElementById('devGhStatusBox');
+
     // Ranura 1 (Logo)
     const logoInput = document.getElementById('devLogoInput');
     const logoPreview = document.getElementById('devLogoPreviewImg');
@@ -570,6 +664,12 @@ function setupUnifiedAssetManager() {
     let isManualFilename = false;
     let isDevServerAvailable = true;
     let globalSyncPromptText = '';
+    let lastImageState = { logoPending: false, carnetPending: false };
+
+    function isPathPendingOnGitHub(repoPath) {
+        if (!remoteGithubDiffCache || !repoPath) return false;
+        return remoteGithubDiffCache.toUpload.some((f) => f.repoPath.toLowerCase() === repoPath.toLowerCase());
+    }
 
     // ======================================================
     // ESTADO GLOBAL Y RANURAS 1 & 2 (LOGO / CARNET)
@@ -583,14 +683,14 @@ function setupUnifiedAssetManager() {
         const baseLogoHash = baselineHashes[LOGO_ASSET_PATH]?.hash || getRepoAssetHashInfo(LOGO_ASSET_PATH)?.hash || '';
         const liveLogoHash = liveHashes ? (liveHashes[LOGO_ASSET_PATH]?.hash || '') : baseLogoHash;
         const logoChangedOnDisk = Boolean(liveHashes && liveLogoHash && baseLogoHash && liveLogoHash !== baseLogoHash);
-        const logoPending = Boolean(pendingLocalLogoDataUrl || logoChangedOnDisk || logoModifiedInSession);
+        const logoMissingOnGithub = isPathPendingOnGitHub(`public/${LOGO_ASSET_PATH}`);
+        const logoPending = Boolean(pendingLocalLogoDataUrl || logoChangedOnDisk || logoModifiedInSession || logoMissingOnGithub);
 
         if (logoRepoBadge) {
             logoRepoBadge.className = `devRepoSyncBadge ${logoPending ? 'pending' : 'repoOk'}`;
-            logoRepoBadge.textContent = logoPending ? '🟡 Modificado en runtime' : '🟢 En repositorio';
-        }
-        if (logoDownloadBtn) {
-            logoDownloadBtn.style.display = logoPending ? 'block' : 'none';
+            logoRepoBadge.textContent = logoMissingOnGithub
+                ? '🟡 Falta en GitHub'
+                : (logoPending ? '🟡 Modificado en runtime' : (remoteGithubDiffCache ? '🟢 En GitHub' : '🟢 En repositorio'));
         }
         if (logoChangedOnDisk && logoPreview && !pendingLocalLogoDataUrl) {
             logoPreview.src = resolveVersionedAssetUrl(LOGO_ASSET_PATH, liveLogoHash);
@@ -600,23 +700,24 @@ function setupUnifiedAssetManager() {
         const baseCarnetHash = baselineHashes[CARNET_ASSET_PATH]?.hash || getRepoAssetHashInfo(CARNET_ASSET_PATH)?.hash || '';
         const liveCarnetHash = liveHashes ? (liveHashes[CARNET_ASSET_PATH]?.hash || '') : baseCarnetHash;
         const carnetChangedOnDisk = Boolean(liveHashes && liveCarnetHash && baseCarnetHash && liveCarnetHash !== baseCarnetHash);
-        const carnetPending = Boolean(pendingLocalCarnetDataUrl || carnetChangedOnDisk || carnetModifiedInSession);
+        const carnetMissingOnGithub = isPathPendingOnGitHub(`public/${CARNET_ASSET_PATH}`);
+        const carnetPending = Boolean(pendingLocalCarnetDataUrl || carnetChangedOnDisk || carnetModifiedInSession || carnetMissingOnGithub);
 
         if (carnetRepoBadge) {
             carnetRepoBadge.className = `devRepoSyncBadge ${carnetPending ? 'pending' : 'repoOk'}`;
-            carnetRepoBadge.textContent = carnetPending ? '🟡 Modificado en runtime' : '🟢 En repositorio';
-        }
-        if (carnetDownloadBtn) {
-            carnetDownloadBtn.style.display = carnetPending ? 'block' : 'none';
+            carnetRepoBadge.textContent = carnetMissingOnGithub
+                ? '🟡 Falta en GitHub'
+                : (carnetPending ? '🟡 Modificado en runtime' : (remoteGithubDiffCache ? '🟢 En GitHub' : '🟢 En repositorio'));
         }
         if (carnetChangedOnDisk && carnetPreview && !pendingLocalCarnetDataUrl) {
             carnetPreview.src = resolveVersionedAssetUrl(CARNET_ASSET_PATH, liveCarnetHash);
         }
 
-        return { logoPending, carnetPending };
+        lastImageState = { logoPending, carnetPending };
+        return lastImageState;
     }
 
-    function updateGlobalRepoBanner(imageState = { logoPending: false, carnetPending: false }) {
+    function updateGlobalRepoBanner(imageState = lastImageState) {
         if (!globalBanner) return;
         const baselineManifest = getRepoBaselineDocsManifest();
         const linkMap = buildRegistryPdfLinkMap();
@@ -627,31 +728,40 @@ function setupUnifiedAssetManager() {
 
         existingServerPdfs.forEach((doc) => {
             const linked = linkMap.get(doc.filename.toLowerCase());
-            if (!isDocSyncedWithRepo(doc, linked, baselineManifest)) {
+            const missingRemote = isPathPendingOnGitHub(`public/assets/docs/${doc.filename}`);
+            if (missingRemote || !isDocSyncedWithRepo(doc, linked, baselineManifest)) {
                 pendingItems.push(`PDF ${doc.filename}${linked ? ` -> ${linked.catalogId}` : ''}`);
             }
         });
 
         existingModelsList.forEach((m) => {
-            if (!m.inRepoBaseline || !m.matchesRepoHash || m.localOnly) {
+            const missingRemote = isPathPendingOnGitHub(`public/assets/models/custom/${m.filename}`);
+            if (missingRemote || !m.inRepoBaseline || !m.matchesRepoHash || m.localOnly) {
                 pendingItems.push(`Modelo 3D ${m.filename}`);
             }
         });
 
+        const ghPendingCount = remoteGithubDiffCache
+            ? (remoteGithubDiffCache.toUpload.length + remoteGithubDiffCache.toDelete.length)
+            : 0;
+
         const textEl = globalBanner.querySelector('.devRepoGlobalText');
-        if (pendingItems.length === 0) {
+        if (pendingItems.length === 0 && ghPendingCount === 0) {
             globalBanner.className = 'devRepoGlobalBanner ok';
             if (textEl) {
-                textEl.innerHTML = `🟢 <strong>Todo sincronizado con el repositorio</strong> (<code>public/assets/</code>) · Listo para commit a GitHub.`;
+                textEl.innerHTML = remoteGithubDiffCache
+                    ? `🟢 <strong>Todo sincronizado con GitHub y <code>public/assets/</code></strong> · Web actualizada.`
+                    : `🟢 <strong>Repositorio local listo</strong> (<code>public/assets/</code>). Usa el panel inferior para comprobar/publicar directo a GitHub.`;
             }
             if (copyGlobalPromptBtn) copyGlobalPromptBtn.style.display = 'none';
             globalSyncPromptText = '';
         } else {
             globalBanner.className = 'devRepoGlobalBanner pending';
+            const displayCount = Math.max(pendingItems.length, ghPendingCount);
             if (textEl) {
-                textEl.innerHTML = `🟡 <strong>${pendingItems.length} recurso(s) modificado(s) o solo local(es):</strong> ${escapeHtml(pendingItems.slice(0, 3).join(' · '))}${pendingItems.length > 3 ? ` (+${pendingItems.length - 3} más)` : ''}. Consolídalos antes del commit a GitHub.`;
+                textEl.innerHTML = `🟡 <strong>${displayCount} recurso(s) pendiente(s) de sincronizar con GitHub:</strong> ${escapeHtml(pendingItems.slice(0, 3).join(' · '))}${pendingItems.length > 3 ? ` (+${pendingItems.length - 3} más)` : ''}. Pulsa <strong>🚀 Publicar cambios a GitHub</strong>.`;
             }
-            globalSyncPromptText = `Fija en el repositorio (public/assets/) los cambios pendientes detectados en F9 antes del commit a GitHub: ${pendingItems.join('; ')}.`;
+            globalSyncPromptText = `Fija en el repositorio (public/assets/) los cambios pendientes detectados en F9: ${pendingItems.join('; ')}.`;
             if (copyGlobalPromptBtn) copyGlobalPromptBtn.style.display = 'inline-flex';
         }
     }
@@ -892,10 +1002,15 @@ function setupUnifiedAssetManager() {
     }
 
     function renderGlbModelsList() {
-        const allSynced = existingModelsList.every((m) => m.inRepoBaseline && m.matchesRepoHash && !m.localOnly);
+        const allSynced = existingModelsList.every((m) => {
+            const missingRemote = isPathPendingOnGitHub(`public/assets/models/custom/${m.filename}`);
+            return m.inRepoBaseline && m.matchesRepoHash && !m.localOnly && !missingRemote;
+        });
         if (glbRepoBadge) {
             glbRepoBadge.className = `devRepoSyncBadge ${allSynced ? 'repoOk' : 'pending'}`;
-            glbRepoBadge.textContent = allSynced ? '🟢 En repositorio' : '🟡 Cambios locales';
+            glbRepoBadge.textContent = allSynced
+                ? (remoteGithubDiffCache ? '🟢 En GitHub' : '🟢 En repositorio')
+                : '🟡 Pendiente en GitHub';
         }
 
         if (!glbModelsListEl) return;
@@ -905,10 +1020,11 @@ function setupUnifiedAssetManager() {
         }
 
         glbModelsListEl.innerHTML = existingModelsList.map((m) => {
-            const inRepo = m.inRepoBaseline && m.matchesRepoHash && !m.localOnly;
+            const missingRemote = isPathPendingOnGitHub(`public/assets/models/custom/${m.filename}`);
+            const inRepo = m.inRepoBaseline && m.matchesRepoHash && !m.localOnly && !missingRemote;
             const badgeText = inRepo
-                ? '🟢 En repositorio'
-                : (m.localOnly ? '🟡 Solo local' : '🟡 Modificado');
+                ? (remoteGithubDiffCache ? '🟢 En GitHub' : '🟢 En repositorio')
+                : (missingRemote ? '🟡 Falta en GitHub' : (m.localOnly ? '🟡 Solo local' : '🟡 Modificado'));
             const badgeClass = inRepo ? 'repoOk' : 'localOnly';
             return `
                 <div class="devPdfModelRow">
@@ -1679,17 +1795,22 @@ function setupUnifiedAssetManager() {
                     const linked = linkMap.get(doc.filename.toLowerCase());
                     const displayTitle = linked?.title || meta.title;
                     const selectedCatId = linked ? linked.catalogId : '';
-                    const synced = isDocSyncedWithRepo(doc, linked, baselineManifest);
-                    const pendingReason = synced ? '' : describeDocPendingReason(doc, linked, baselineManifest);
+                    const missingRemote = isPathPendingOnGitHub(`public/assets/docs/${doc.filename}`);
+                    const synced = isDocSyncedWithRepo(doc, linked, baselineManifest) && !missingRemote;
+                    const pendingReason = missingRemote
+                        ? 'Este PDF existe en el proyecto pero falta o es distinto en tu repositorio GitHub (usa "🚀 Publicar cambios a GitHub").'
+                        : (synced ? '' : describeDocPendingReason(doc, linked, baselineManifest));
 
-                    const shortPendingLabel = doc.localOnly || doc.hasLocalOverride
-                        ? 'Solo prueba local'
-                        : (!doc.inRepoBaseline || !doc.matchesRepoHash
-                            ? 'Modificado en disco'
-                            : 'Enlace sin consolidar');
+                    const shortPendingLabel = missingRemote
+                        ? 'Falta en GitHub'
+                        : (doc.localOnly || doc.hasLocalOverride
+                            ? 'Solo prueba local'
+                            : (!doc.inRepoBaseline || !doc.matchesRepoHash
+                                ? 'Modificado en disco'
+                                : 'Enlace sin consolidar'));
 
                     const syncBadgeHtml = synced
-                        ? `<span class="devPdfSyncBadge repoOk" title="Archivo y enlace consolidados en public/assets/docs/ (listo para GitHub)">🟢 En repositorio</span>`
+                        ? `<span class="devPdfSyncBadge repoOk" title="Archivo y enlace consolidados en GitHub y public/assets/docs/">${remoteGithubDiffCache ? '🟢 En GitHub' : '🟢 En repositorio'}</span>`
                         : `<span class="devPdfSyncBadge localOnly" title="${escapeHtml(pendingReason)}">🟡 ${escapeHtml(shortPendingLabel)}</span>`;
 
                     const assignOptionsHtml = [
@@ -1726,6 +1847,9 @@ function setupUnifiedAssetManager() {
                                 <a href="${escapeHtml(openUrl)}" target="_blank" rel="noopener noreferrer" class="devPdfMiniBtn devOpenPdfBtn" data-filename="${escapeHtml(doc.filename)}" data-url="${escapeHtml(openUrl)}" title="Abrir PDF en nueva pestaña">
                                     👁️
                                 </a>
+                                <button type="button" class="devPdfMiniBtn devDownloadPdfBtn" data-filename="${escapeHtml(doc.filename)}" data-url="${escapeHtml(openUrl)}" title="Descargar copia exacta del PDF para subir manualmente a GitHub">
+                                    ⬇️
+                                </button>
                                 <button type="button" class="devPdfMiniBtn devSelectForEditBtn" data-filename="${escapeHtml(doc.filename)}" title="Reemplazar PDF o cambiar su misión/título">
                                     🔄
                                 </button>
@@ -1772,6 +1896,29 @@ function setupUnifiedAssetManager() {
                     a.rel = 'noopener noreferrer';
                     a.click();
                     setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+                }
+            };
+        });
+
+        listContainer.querySelectorAll('.devDownloadPdfBtn').forEach((btn) => {
+            btn.onclick = async () => {
+                const fname = btn.getAttribute('data-filename');
+                const openUrl = btn.getAttribute('data-url');
+                if (!fname) return;
+                const docEntry = existingServerPdfs.find((d) => d.filename === fname);
+                if (docEntry?.localBase64) {
+                    triggerBlobDownload(fname, base64ToPdfBlob(docEntry.localBase64));
+                    showDevToast(`⬇️ Descargado ${fname}`);
+                    return;
+                }
+                try {
+                    const res = await fetch(openUrl || `./assets/docs/${encodeURIComponent(fname)}?v=${Date.now()}`, { cache: 'no-store' });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const blob = await res.blob();
+                    triggerBlobDownload(fname, blob);
+                    showDevToast(`⬇️ Descargado ${fname}`);
+                } catch {
+                    showDevToast(`❌ No se pudo descargar ${fname}`);
                 }
             };
         });
@@ -2028,6 +2175,8 @@ function setupUnifiedAssetManager() {
                 return;
             }
             const pkg = await buildExportableDocsPackage(existingServerPdfs);
+            const ghCfg = getGitHubConfig();
+            const manualGhDocsUrl = buildGitHubUploadFolderUrl(ghCfg.ownerRepo, ghCfg.branch, 'public/assets/docs');
             const localBtnsHtml = pkg.localOnlyFiles.map((f) => `
                 <button type="button" class="devPdfMiniBtn devExportPdfFileBtn" data-filename="${escapeHtml(f.filename)}" title="${escapeHtml(f.reason || '')}">
                     ⬇️ ${escapeHtml(f.filename)} (${formatBytes(f.size)})
@@ -2041,6 +2190,7 @@ function setupUnifiedAssetManager() {
                 </div>
                 <div class="devPdfExportActions">
                     <button type="button" id="devDownloadManifestBtn" class="devPdfMiniBtn">📄 Descargar docs_manifest.json</button>
+                    <a href="${escapeHtml(manualGhDocsUrl)}" target="_blank" rel="noopener noreferrer" class="devPdfMiniBtn">📂 Abrir carpeta en GitHub</a>
                     <button type="button" id="devCopyAiPromptBtn" class="devPdfMiniBtn">📋 Copiar instrucción para AI Studio</button>
                     ${localBtnsHtml}
                 </div>
@@ -2088,8 +2238,238 @@ function setupUnifiedAssetManager() {
         };
     }
 
+    // ======================================================
+    // CONEXIÓN CON PUBLICADOR DIRECTO A GITHUB (OPCIÓN 1)
+    // ======================================================
+    function syncManualGithubLink() {
+        if (!ghManualUploadLink) return;
+        const repoVal = ghRepoInput ? ghRepoInput.value : '';
+        const branchVal = ghBranchInput ? ghBranchInput.value : 'main';
+        ghManualUploadLink.href = buildGitHubUploadFolderUrl(repoVal, branchVal, 'public/assets/docs');
+    }
+
+    function persistGhInputs() {
+        const saved = saveGitHubConfig({
+            ownerRepo: ghRepoInput ? ghRepoInput.value : '',
+            branch: ghBranchInput ? ghBranchInput.value : 'main',
+            token: ghTokenInput ? ghTokenInput.value : ''
+        });
+        if (ghForgetBtn) {
+            ghForgetBtn.style.display = saved?.token ? 'inline-flex' : 'none';
+        }
+        syncManualGithubLink();
+        return saved;
+    }
+
+    function setGhStatus(html, tone = '') {
+        if (!ghStatusBox) return;
+        ghStatusBox.style.display = 'flex';
+        ghStatusBox.className = `devGithubStatus ${tone}`.trim();
+        ghStatusBox.innerHTML = html;
+    }
+
+    function setGhBusy(isBusy, label = '') {
+        if (ghCheckBtn) ghCheckBtn.disabled = isBusy;
+        if (ghPublishBtn) {
+            ghPublishBtn.disabled = isBusy;
+            ghPublishBtn.textContent = isBusy && label ? label : '🚀 Publicar cambios a GitHub';
+        }
+    }
+
+    async function runGitHubRemoteCheck({ silent = false } = {}) {
+        const cfg = persistGhInputs();
+        const parsed = parseOwnerRepo(cfg?.ownerRepo || '');
+        if (!parsed) {
+            if (!silent) {
+                setGhStatus('❌ Indica tu repositorio con formato <code>usuario/repositorio</code> (ej. <code>tuusuario/tu-repo</code>).', 'error');
+            }
+            return null;
+        }
+        if (!cfg?.token) {
+            if (!silent) {
+                setGhStatus('❌ Pega primero tu Fine-Grained Token de GitHub en el campo superior.', 'error');
+            }
+            return null;
+        }
+
+        if (!silent) {
+            setGhBusy(true, '⏳ Comprobando...');
+            setGhStatus(`⏳ Consultando <code>${escapeHtml(parsed.ownerRepo)}</code> en GitHub...`, '');
+        }
+
+        try {
+            const repoState = await fetchGitHubRepoState({
+                ownerRepo: parsed.ownerRepo,
+                branch: cfg.branch,
+                token: cfg.token
+            });
+            if (ghBranchInput && !ghBranchInput.value.trim()) {
+                ghBranchInput.value = repoState.branch;
+            }
+            saveGitHubConfig({
+                ownerRepo: repoState.ownerRepo,
+                branch: repoState.branch,
+                token: cfg.token
+            });
+
+            const diff = await collectLocalAssetsForGitHub({
+                pdfDocs: existingServerPdfs,
+                modelsList: existingModelsList,
+                pendingLogoDataUrl: pendingLocalLogoDataUrl,
+                pendingCarnetDataUrl: pendingLocalCarnetDataUrl,
+                remoteTreeMap: repoState.remoteTreeMap
+            });
+
+            remoteGithubDiffCache = { ...diff, repoState };
+
+            renderPdfLibraryList(existingServerPdfs);
+            renderGlbModelsList();
+            const imgState = await refreshImageSlotsStatus();
+            updateGlobalRepoBanner(imgState);
+
+            const totalChanges = diff.toUpload.length + diff.toDelete.length;
+            if (totalChanges === 0) {
+                setGhStatus(
+                    `<div>🟢 <strong>GitHub está 100% al día</strong> (${diff.syncedCount} archivos verificados en <code>${escapeHtml(repoState.ownerRepo)}</code> rama <code>${escapeHtml(repoState.branch)}</code>).</div>`,
+                    'ok'
+                );
+            } else {
+                const uploadChips = diff.toUpload.map((f) => `
+                    <span class="devGithubFileChip" title="${escapeHtml(f.repoPath)}">
+                        ${f.status === 'new' ? '✨ Nuevo' : '🔄 Modificado'}: <code>${escapeHtml(f.repoPath.replace(/^public\/assets\//, ''))}</code> (${formatBytes(f.size)})
+                    </span>
+                `).join('');
+                const deleteChips = diff.toDelete.map((d) => `
+                    <span class="devGithubFileChip del" title="${escapeHtml(d.repoPath)}">
+                        🗑️ Sobrante en GitHub: <code>${escapeHtml(d.repoPath.replace(/^public\/assets\//, ''))}</code>
+                    </span>
+                `).join('');
+                const deleteToggleHtml = diff.toDelete.length > 0 ? `
+                    <label class="devGithubDeleteToggle">
+                        <input type="checkbox" id="devGhDeleteOrphansChk" checked />
+                        <span>Eliminar de GitHub los PDFs antiguos que ya quitaste del proyecto (${diff.toDelete.length})</span>
+                    </label>
+                ` : '';
+                const errorsHtml = diff.errors.length > 0
+                    ? `<div style="color:#fecaca;">⚠️ Avisos: ${escapeHtml(diff.errors.join(' · '))}</div>`
+                    : '';
+
+                setGhStatus(
+                    `<div>🟡 <strong>Listo para publicar en <code>${escapeHtml(repoState.ownerRepo)}</code> (<code>${escapeHtml(repoState.branch)}</code>):</strong> ${diff.toUpload.length} para subir${diff.toDelete.length ? `, ${diff.toDelete.length} obsoleto(s) para limpiar` : ''}.</div>
+                    <div class="devGithubFileList">${uploadChips}${deleteChips}</div>
+                    ${deleteToggleHtml}
+                    ${errorsHtml}`,
+                    'pending'
+                );
+            }
+
+            return { repoState, diff };
+        } catch (err) {
+            remoteGithubDiffCache = null;
+            if (!silent) {
+                setGhStatus(`❌ ${escapeHtml(err?.message || String(err))}`, 'error');
+            }
+            return null;
+        } finally {
+            if (!silent) setGhBusy(false);
+        }
+    }
+
+    async function handlePublishToGitHub() {
+        const check = await runGitHubRemoteCheck({ silent: false });
+        if (!check) return;
+
+        const { repoState, diff } = check;
+        const deleteChk = document.getElementById('devGhDeleteOrphansChk');
+        const shouldDeleteOrphans = deleteChk ? Boolean(deleteChk.checked) : true;
+        const filesToDelete = shouldDeleteOrphans ? diff.toDelete : [];
+
+        if (diff.toUpload.length === 0 && filesToDelete.length === 0) {
+            showDevToast('🟢 Tu repositorio en GitHub ya tiene todos los archivos al día');
+            return;
+        }
+
+        const cfg = persistGhInputs();
+        setGhBusy(true, '⏳ Publicando...');
+
+        try {
+            const result = await publishAssetsToGitHub({
+                ownerRepo: repoState.ownerRepo,
+                branch: repoState.branch,
+                token: cfg.token,
+                filesToUpload: diff.toUpload,
+                filesToDelete,
+                onProgress: (msg) => {
+                    setGhStatus(`⏳ ${escapeHtml(msg)}`, 'pending');
+                }
+            });
+
+            pendingLocalLogoDataUrl = null;
+            pendingLocalCarnetDataUrl = null;
+            logoModifiedInSession = false;
+            carnetModifiedInSession = false;
+
+            await runGitHubRemoteCheck({ silent: true });
+
+            setGhStatus(
+                `<div>✅ <strong>¡Publicado en GitHub!</strong> (${result.uploadedCount} subido(s)${result.deletedCount ? `, ${result.deletedCount} eliminado(s)` : ''}) en <code>${escapeHtml(result.ownerRepo)}</code> · rama <code>${escapeHtml(result.branch)}</code>.</div>
+                <div>⏳ GitHub Pages suele tardar <strong>~1 minuto</strong> en recompilar la web. Cuando termine en verde, recarga la página.</div>
+                <div class="devGithubLinksRow">
+                    <a href="${escapeHtml(result.commitUrl)}" target="_blank" rel="noopener noreferrer" class="devPdfMiniBtn">🔗 Ver Commit</a>
+                    <a href="${escapeHtml(result.actionsUrl)}" target="_blank" rel="noopener noreferrer" class="devPdfMiniBtn">⚙️ Ver despliegue en GitHub Actions</a>
+                </div>`,
+                'ok'
+            );
+            showDevToast(`🚀 Publicado en GitHub (${result.uploadedCount} archivo(s))`);
+        } catch (err) {
+            setGhStatus(`❌ Error al publicar: ${escapeHtml(err?.message || String(err))}`, 'error');
+            showDevToast('❌ Fallo al publicar en GitHub');
+        } finally {
+            setGhBusy(false);
+        }
+    }
+
+    if (ghRepoInput) {
+        ghRepoInput.oninput = () => persistGhInputs();
+        ghRepoInput.onblur = () => {
+            const parsed = parseOwnerRepo(ghRepoInput.value);
+            if (parsed) ghRepoInput.value = parsed.ownerRepo;
+            persistGhInputs();
+        };
+    }
+    if (ghBranchInput) {
+        ghBranchInput.oninput = () => persistGhInputs();
+    }
+    if (ghTokenInput) {
+        ghTokenInput.oninput = () => persistGhInputs();
+    }
+    if (ghCheckBtn) {
+        ghCheckBtn.onclick = () => runGitHubRemoteCheck({ silent: false });
+    }
+    if (ghPublishBtn) {
+        ghPublishBtn.onclick = () => handlePublishToGitHub();
+    }
+    if (ghForgetBtn) {
+        ghForgetBtn.onclick = () => {
+            clearGitHubToken();
+            if (ghTokenInput) ghTokenInput.value = '';
+            if (ghForgetBtn) ghForgetBtn.style.display = 'none';
+            remoteGithubDiffCache = null;
+            setGhStatus('🧹 Token eliminado de este navegador (localStorage).', '');
+            renderPdfLibraryList(existingServerPdfs);
+            renderGlbModelsList();
+            refreshImageSlotsStatus().then(updateGlobalRepoBanner);
+            showDevToast('🧹 Token eliminado de este navegador');
+        };
+    }
+
     populateMissionSelect(false);
     renderQuickMissionDocsRow();
     updatePathHintAndUploadState();
-    refreshAllManagerViews();
+    refreshAllManagerViews().then(() => {
+        const savedCfg = getGitHubConfig();
+        if (savedCfg.ownerRepo && savedCfg.token) {
+            runGitHubRemoteCheck({ silent: true });
+        }
+    });
 }

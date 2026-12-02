@@ -6001,6 +6001,162 @@ body.registry-open .devSuiteTriggerBtn,
     gap:6px;
 }
 
+.devGithubPanel{
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    margin-bottom:14px;
+    padding:12px 14px;
+    background:linear-gradient(145deg, rgba(12, 22, 18, 0.94), rgba(16, 20, 28, 0.94));
+    border:1.5px solid rgba(212, 175, 55, 0.45);
+    border-radius:10px;
+    box-shadow:0 6px 20px rgba(0, 0, 0, 0.38);
+}
+
+.devGithubHeader{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    flex-wrap:wrap;
+}
+
+.devGithubTitle{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    font-size:0.86rem;
+    font-weight:800;
+    color:#ffd54f;
+    letter-spacing:0.02em;
+}
+
+.devGithubSecurityNote{
+    font-size:0.7rem;
+    color:#94a3b8;
+    line-height:1.3;
+}
+
+.devGithubGrid{
+    display:grid;
+    grid-template-columns:1.25fr 0.65fr 1.5fr;
+    gap:8px;
+    align-items:end;
+}
+
+@media (max-width: 820px){
+    .devGithubGrid{
+        grid-template-columns:1fr;
+    }
+}
+
+.devGithubField{
+    display:flex;
+    flex-direction:column;
+    gap:3px;
+    min-width:0;
+}
+
+.devGithubField label{
+    font-size:0.68rem;
+    font-weight:700;
+    color:#cbd5e1;
+}
+
+.devGithubActions{
+    display:flex;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:7px;
+}
+
+.devGithubActions .devActionBtn{
+    width:auto;
+    padding:7px 14px;
+    font-size:0.76rem;
+}
+
+.devGithubActions .devSecondaryBtn{
+    width:auto;
+    padding:7px 11px;
+    font-size:0.73rem;
+}
+
+.devGithubStatus{
+    display:none;
+    flex-direction:column;
+    gap:6px;
+    padding:9px 11px;
+    border-radius:8px;
+    font-size:0.74rem;
+    line-height:1.38;
+    background:rgba(8, 14, 12, 0.85);
+    border:1px solid rgba(148, 163, 184, 0.3);
+    color:#e2e8f0;
+}
+
+.devGithubStatus.ok{
+    background:rgba(16, 185, 129, 0.12);
+    border-color:rgba(16, 185, 129, 0.45);
+    color:#a7f3d0;
+}
+
+.devGithubStatus.pending{
+    background:rgba(245, 158, 11, 0.12);
+    border-color:rgba(245, 158, 11, 0.45);
+    color:#fde68a;
+}
+
+.devGithubStatus.error{
+    background:rgba(239, 68, 68, 0.14);
+    border-color:rgba(239, 68, 68, 0.48);
+    color:#fecaca;
+}
+
+.devGithubFileList{
+    display:flex;
+    flex-wrap:wrap;
+    gap:5px;
+    margin-top:2px;
+}
+
+.devGithubFileChip{
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+    padding:2px 7px;
+    border-radius:6px;
+    font-size:0.68rem;
+    font-weight:600;
+    background:rgba(255, 255, 255, 0.07);
+    border:1px solid rgba(255, 255, 255, 0.15);
+    color:#f8fafc;
+}
+
+.devGithubFileChip.del{
+    background:rgba(239, 68, 68, 0.15);
+    border-color:rgba(239, 68, 68, 0.4);
+    color:#fecaca;
+}
+
+.devGithubDeleteToggle{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    font-size:0.71rem;
+    color:#fecaca;
+    cursor:pointer;
+    user-select:none;
+}
+
+.devGithubLinksRow{
+    display:flex;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:8px;
+    margin-top:2px;
+}
+
 .devSecondaryBtn{
     background:rgba(255, 255, 255, 0.06);
     border:1px solid rgba(212, 175, 55, 0.4);
@@ -6133,6 +6289,207 @@ body.registry-open .devSuiteTriggerBtn,
     border-color:#d4af37;
     color:#fff;
     transform:translateY(-1px);
+}
+
+.devResolutionBadge{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    margin-top:4px;
+    padding:5px 9px;
+    border-radius:6px;
+    font-size:0.72rem;
+    font-weight:600;
+    background:rgba(16, 185, 129, 0.14);
+    border:1px solid rgba(16, 185, 129, 0.4);
+    color:#6ee7b7;
+}
+
+.devResolutionBadge[data-tier="online_semantic"]{
+    background:rgba(56, 189, 248, 0.14);
+    border-color:rgba(56, 189, 248, 0.45);
+    color:#7dd3fc;
+}
+
+.devResolutionBadge[data-tier="attribute_composer"]{
+    background:rgba(245, 158, 11, 0.14);
+    border-color:rgba(245, 158, 11, 0.45);
+    color:#fcd34d;
+}
+
+.devResolutionBadge[data-tier="external_paste"]{
+    background:rgba(168, 85, 247, 0.16);
+    border-color:rgba(168, 85, 247, 0.45);
+    color:#d8b4fe;
+}
+
+.devResolutionBadge[data-tier="user_taught"]{
+    background:rgba(250, 204, 21, 0.16);
+    border-color:rgba(250, 204, 21, 0.48);
+    color:#fde047;
+}
+
+.devResolutionBadge[data-tier="fuzzy_local"]{
+    background:rgba(236, 72, 153, 0.15);
+    border-color:rgba(236, 72, 153, 0.45);
+    color:#f9a8d4;
+}
+
+.devResolutionBadge[data-tier="neural_local"]{
+    background:rgba(139, 92, 246, 0.18);
+    border-color:rgba(139, 92, 246, 0.5);
+    color:#c4b5fd;
+}
+
+.devResolutionBadge[data-tier="multi_composite"]{
+    background:rgba(20, 184, 166, 0.16);
+    border-color:rgba(20, 184, 166, 0.48);
+    color:#5eead4;
+}
+
+.devResolutionBadge[data-tier="gemini_api"]{
+    background:rgba(56, 189, 248, 0.16);
+    border-color:rgba(56, 189, 248, 0.48);
+    color:#7dd3fc;
+}
+
+.devFinishBar{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:4px;
+    margin-top:6px;
+    padding:5px 8px;
+    border-radius:6px;
+    background:rgba(255, 255, 255, 0.03);
+    border:1px solid rgba(212, 175, 55, 0.22);
+}
+
+.devFinishLabel{
+    font-size:0.7rem;
+    color:rgba(255, 255, 255, 0.65);
+    font-weight:600;
+    margin-right:2px;
+}
+
+.devFinishBtn{
+    background:rgba(255, 255, 255, 0.06);
+    border:1px solid rgba(255, 255, 255, 0.16);
+    color:#e2e8f0;
+    border-radius:6px;
+    padding:2px 7px;
+    font-size:0.69rem;
+    cursor:pointer;
+    transition:all 0.14s ease;
+}
+
+.devFinishBtn:hover{
+    background:rgba(212, 175, 55, 0.2);
+    border-color:rgba(212, 175, 55, 0.55);
+}
+
+.devFinishBtn.active{
+    background:rgba(212, 175, 55, 0.3);
+    border-color:#d4af37;
+    color:#fef08a;
+    font-weight:600;
+}
+
+.devNeuralBar{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    margin-top:6px;
+    padding:5px 9px;
+    border-radius:6px;
+    background:rgba(139, 92, 246, 0.08);
+    border:1px solid rgba(139, 92, 246, 0.28);
+    font-size:0.71rem;
+}
+
+.devNeuralToggleLabel{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    cursor:pointer;
+    color:#e9d5ff;
+    font-weight:600;
+}
+
+.devNeuralToggleLabel input{
+    accent-color:#a855f7;
+    cursor:pointer;
+}
+
+.devNeuralStatus{
+    color:#c4b5fd;
+    font-size:0.68rem;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    max-width:52%;
+}
+
+.devGeminiBar{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    margin-top:5px;
+    padding:5px 9px;
+    border-radius:6px;
+    background:rgba(56, 189, 248, 0.08);
+    border:1px solid rgba(56, 189, 248, 0.28);
+    font-size:0.71rem;
+}
+
+.devGeminiToggleLabel{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    cursor:pointer;
+    color:#bae6fd;
+    font-weight:600;
+}
+
+.devGeminiToggleLabel input{
+    accent-color:#38bdf8;
+    cursor:pointer;
+}
+
+.devGeminiStatus{
+    color:#7dd3fc;
+    font-size:0.68rem;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    max-width:165px;
+}
+
+.devPromptHistoryBar{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:4px;
+    margin-top:5px;
+}
+
+.devHistoryChip{
+    background:rgba(56, 189, 248, 0.1);
+    border:1px solid rgba(56, 189, 248, 0.28);
+    color:#bae6fd;
+    border-radius:10px;
+    padding:2px 7px;
+    font-size:0.68rem;
+    cursor:pointer;
+    transition:all 0.14s ease;
+}
+
+.devHistoryChip:hover{
+    background:rgba(56, 189, 248, 0.24);
+    border-color:#38bdf8;
+    color:#fff;
 }
 
 .devPropGrid{

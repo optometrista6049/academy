@@ -8,14 +8,15 @@
 
 import { MISSION_PRESETS } from './missionDebugger.js';
 import { renderEquipmentDebuggerTab, cleanupEquipmentDebugger } from './equipmentDebugger.js';
-import { renderModelGeneratorTab, cleanupModelGeneratorDebugger } from './modelGeneratorDebugger.js';
 import { renderAssetManagerTab } from './assetManagerDebug.js';
 import { renderWorldEditorTab } from './worldEditorTab.js';
 import { renderSessionBatteryTab, cleanupSessionBatteryTab } from './sessionBatteryTab.js';
 import { lockInput, unlockInput } from '../systems/inputLockSystem.js';
 
-import { DEV_CONFIG } from '../config/devConfig.js';
+import { DEV_CONFIG, isLocalEditorRuntime } from '../config/devConfig.js';
 export { DEV_CONFIG };
+
+let modelGenCleanupFn = null;
 
 let devModalRoot = null;
 let currentTab = 'missions';
@@ -50,7 +51,7 @@ export function openDevPanel() {
 export function closeDevPanel() {
     if (!devModalRoot) return;
     cleanupEquipmentDebugger();
-    cleanupModelGeneratorDebugger();
+    if (typeof modelGenCleanupFn === 'function') modelGenCleanupFn();
     cleanupSessionBatteryTab();
     unlockInput('devSuite');
     devModalRoot.style.display = 'none';
@@ -125,7 +126,7 @@ function buildDevModal() {
             <div class="devSuiteTabs">
                 <button class="devTabBtn active" data-tab="missions">🚩 Salto de Misiones</button>
                 <button class="devTabBtn" data-tab="equipment">🎒 Acople 3D al Player</button>
-                <button class="devTabBtn" data-tab="modelGenerator">✨ Generador 3D (Three.js)</button>
+                ${isLocalEditorRuntime() ? '<button class="devTabBtn" data-tab="modelGenerator">✨ Generador 3D (Three.js)</button>' : ''}
                 <button class="devTabBtn" data-tab="worldEditor">🌐 Modo Dios &bull; Mundo</button>
                 <button class="devTabBtn" data-tab="assets">📁 Gestor de Recursos (Slots)</button>
                 <button class="devTabBtn" data-tab="battery">⏳ Batería / Tiempo</button>
@@ -158,7 +159,7 @@ function buildDevModal() {
 
 function switchTab(tabId) {
     cleanupEquipmentDebugger();
-    cleanupModelGeneratorDebugger();
+    if (typeof modelGenCleanupFn === 'function') modelGenCleanupFn();
     cleanupSessionBatteryTab();
     currentTab = tabId;
     const content = document.getElementById('devSuiteContent');
@@ -171,7 +172,19 @@ function switchTab(tabId) {
     } else if (tabId === 'equipment') {
         renderEquipmentDebuggerTab(content);
     } else if (tabId === 'modelGenerator') {
-        renderModelGeneratorTab(content);
+        if (!isLocalEditorRuntime()) {
+            content.innerHTML = '<div style="padding:24px;text-align:center;color:#94a3b8;">El Generador 3D solo está activo en entorno de desarrollo PC / AI Studio.</div>';
+            return;
+        }
+        content.innerHTML = '<div style="padding:24px;text-align:center;color:#ffd54f;">⏳ Cargando Generador 3D Studio...</div>';
+        import('./modelGeneratorDebugger.js').then((mod) => {
+            if (currentTab !== 'modelGenerator') return;
+            modelGenCleanupFn = mod.cleanupModelGeneratorDebugger;
+            content.innerHTML = '';
+            mod.renderModelGeneratorTab(content);
+        }).catch((err) => {
+            content.innerHTML = `<div style="padding:24px;color:#f87171;">Error cargando Generador 3D: ${String(err?.message || err)}</div>`;
+        });
     } else if (tabId === 'worldEditor') {
         renderWorldEditorTab(content);
     } else if (tabId === 'assets') {
