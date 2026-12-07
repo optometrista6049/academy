@@ -756,3 +756,91 @@ export async function buildExportableDocsPackage(serverDocsList = []) {
         updatedAt: now
     };
 }
+
+/**
+ * Sincroniza hacia el servidor Vite local (public/assets/docs/) cualquier PDF o enlace
+ * pendiente guardado en IndexedDB cuando el servidor /api/upload-pdf está disponible.
+ */
+export async function syncPendingDocsToDevServer() {
+    await initPdfDocumentStore();
+    try {
+        const listRes = await fetch(`/api/upload-pdf?v=${Date.now()}`, { cache: 'no-store' });
+        const listType = (listRes.headers.get('content-type') || '').toLowerCase();
+        if (!listRes.ok || !listType.includes('application/json')) {
+            return { available: false, uploadedCount: 0, patchedCount: 0 };
+        }
+        const listData = await listRes.json();
+        const serverDocs = Array.isArray(listData?.docs) ? listData.docs : [];
+        if (listData?.manifest) setServerManifestCache(listData.manifest);
+        const serverMap = new Map(serverDocs.map((d) => [String(d.filename || '').toLowerCase(), d]));
+
+        let uploadedCount = 0;
+        let patchedCount = 0;
+
+        for (const rec of localPdfs.values()) {
+            const lower = String(rec.filename || '').toLowerCase();
+            const existing = serverMap.get(lower);
+            const serverTs = Math.max(Number(existing?.updatedAt) || 0, Number(existing?.manifestUpdatedAt) || 0);
+            if (!existing || (Number(rec.updatedAt) || 0) > serverTs) {
+                const upRes = await fetch('/api/upload-pdf', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        filename: rec.filename,
+                        base64Data: rec.base64Data,
+                        overwrite: true,
+                        missionId: rec.missionId || existing?.missionId || 'unassigned',
+                        missionLabel: rec.missionLabel || existing?.missionLabel || 'Sin misión asignada',
+                        title: rec.title || existing?.title || '',
+                        catalogId: rec.catalogId || existing?.catalogId || ''
+                    })
+                });
+                if (upRes.ok) {
+                    const upData = await upRes.json().catch(() => ({}));
+                    uploadedCount++;
+                    serverMap.set(lower, {
+                        filename: upData.filename || rec.filename,
+                        updatedAt: upData.updatedAt || Date.now(),
+                        manifestUpdatedAt: upData.updatedAt || Date.now(),
+                        catalogId: upData.catalogId || rec.catalogId || ''
+                    });
+                }
+            }
+        }
+
+        // Aplicar bindings locales más recientes
+        const currentManifest = listData?.manifest && typeof listData.manifest === 'object'
+            ? { ...listData.manifest }
+            : { ...serverManifest };
+        for (const [cid, bind] of Object.entries(localBindings || {})) {
+            if (!bind || !bind.filename) continue;
+            const fname = bind.filename;
+            const serverDoc = serverMap.get(fname.toLowerCase());
+            if (!serverDoc) continue;
+            const currentEntry = currentManifest[serverDoc.filename];
+            const serverBindTs = Number(currentEntry?.updatedAt) || 0;
+            if ((Number(bind.updatedAt) || 0) > serverBindTs && currentEntry?.catalogId !== cid) {
+                const patchRes = await fetch('/api/upload-pdf', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        filename: serverDoc.filename,
+                        catalogId: cid
+                    })
+                });
+                if (patchRes.ok) {
+                    const patchData = await patchRes.json().catch(() => ({}));
+                    if (patchData?.manifest) {
+                        setServerManifestCache(patchData.manifest);
+                    }
+                    patchedCount++;
+                }
+            }
+        }
+
+        return { available: true, uploadedCount, patchedCount };
+    } catch {
+        return { available: false, uploadedCount: 0, patchedCount: 0 };
+    }
+}
+

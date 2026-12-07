@@ -1052,8 +1052,10 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
             };
 
             const readWorldData = (): { objects: unknown[]; versions: unknown[]; updatedAt: number } => {
-              let objects: unknown[] = [];
-              let updatedAt = 0;
+              let localObjects: unknown[] = [];
+              let localUpdatedAt = 0;
+              let publicObjects: unknown[] = [];
+              let publicUpdatedAt = 0;
               let legacyVersions: unknown[] = [];
               let hadLegacyVersionsInPublicJson = false;
 
@@ -1062,8 +1064,8 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
                   const raw = fs.readFileSync(dataFile, 'utf8');
                   const parsed = JSON.parse(raw);
                   if (parsed && typeof parsed === 'object') {
-                    objects = Array.isArray(parsed.objects) ? parsed.objects : (Array.isArray(parsed) ? parsed : []);
-                    updatedAt = Number(parsed.updatedAt || Date.now());
+                    localObjects = Array.isArray(parsed.objects) ? parsed.objects : (Array.isArray(parsed) ? parsed : []);
+                    localUpdatedAt = Number(parsed.updatedAt || 0);
                     if (Array.isArray(parsed.versions)) {
                       legacyVersions = parsed.versions;
                       hadLegacyVersionsInPublicJson = true;
@@ -1071,7 +1073,39 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
                   }
                 }
               } catch (e) {
-                console.warn('[Server] Error leyendo world_placed_objects.json:', e);
+                console.warn('[Server] Error leyendo assets/data/world_placed_objects.json:', e);
+              }
+
+              try {
+                if (fs.existsSync(publicDataFile)) {
+                  const rawPub = fs.readFileSync(publicDataFile, 'utf8');
+                  const parsedPub = JSON.parse(rawPub);
+                  if (parsedPub && typeof parsedPub === 'object') {
+                    publicObjects = Array.isArray(parsedPub.objects) ? parsedPub.objects : (Array.isArray(parsedPub) ? parsedPub : []);
+                    publicUpdatedAt = Number(parsedPub.updatedAt || 0);
+                    if (!legacyVersions.length && Array.isArray(parsedPub.versions)) {
+                      legacyVersions = parsedPub.versions;
+                      hadLegacyVersionsInPublicJson = true;
+                    }
+                  }
+                }
+              } catch (e) {
+                console.warn('[Server] Error leyendo public/assets/data/world_placed_objects.json:', e);
+              }
+
+              let objects = localObjects;
+              let updatedAt = localUpdatedAt;
+
+              if (publicUpdatedAt > localUpdatedAt && (publicObjects.length > 0 || publicUpdatedAt > 0)) {
+                objects = publicObjects;
+                updatedAt = publicUpdatedAt;
+                writeWorldObjectsOnly(objects, updatedAt);
+              } else if (localUpdatedAt > publicUpdatedAt && (localObjects.length > 0 || localUpdatedAt > 0)) {
+                writeWorldObjectsOnly(objects, updatedAt);
+              } else if (localObjects.length === 0 && publicObjects.length > 0) {
+                objects = publicObjects;
+                updatedAt = publicUpdatedAt || Date.now();
+                writeWorldObjectsOnly(objects, updatedAt);
               }
 
               let versions: unknown[] = [];
@@ -1095,7 +1129,7 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
                 writeWorldObjectsOnly(objects, updatedAt || Date.now());
               }
 
-              return { objects, versions, updatedAt: updatedAt || Date.now() };
+              return { objects, versions, updatedAt: updatedAt || 0 };
             };
 
             if (req.method === 'GET') {
@@ -1406,184 +1440,111 @@ export const DEFAULT_3D_PRESETS = ${JSON.stringify(customItems, null, 4)};
             res.end('Method Not Allowed');
           });
 
-          server.middlewares.use('/api/generate-3d', async (req, res) => {
-            if (req.method !== 'POST') {
-              res.statusCode = 405;
-              return res.end('Method Not Allowed');
-            }
-
-            const sendJson = (status: number, payload: Record<string, unknown>) => {
-              res.statusCode = status;
-              res.setHeader('Content-Type', 'application/json');
-              return res.end(JSON.stringify(payload));
-            };
-
-            if (!process.env.GEMINI_API_KEY) {
-              return sendJson(503, {
-                error: 'Falta configurar GEMINI_API_KEY en Settings > Secrets.',
-                code: 'MISSING_API_KEY'
-              });
-            }
-
+          server.middlewares.use('/api/bake-status', (_req, res) => {
             try {
-              const body = await readRequestBody(req);
-              const { prompt, socket = 'rightHand', repairError, previousCode } = JSON.parse(body || '{}');
-              const cleanPrompt = String(prompt || '').trim();
-              if (!cleanPrompt) {
-                return sendJson(400, { error: 'El prompt es obligatorio.' });
-              }
-
-              const { GoogleGenAI, Type, ThinkingLevel } = await import('@google/genai');
-              const ai = new GoogleGenAI({
-                apiKey: process.env.GEMINI_API_KEY,
-                httpOptions: {
-                  headers: {
-                    'User-Agent': 'aistudio-build',
-                  },
-                },
-              });
-
-              const normalizedForKind = cleanPrompt
-                .toLowerCase()
-                .normalize('NFD')
-                .replace(/[\u0300-\u036f]/g, '');
-
-              const isArchitecturalOrScene = /\b(cabana|casa|caseta|muro|pared|murete|tapia|torre|puente|edificio|choza|refugio|cobertizo|templo|castillo|molino|invernadero|fuente|estatua|monumento|banco|mesa|silla|cama|armario|estanteria|pozo|cerca|valla|porton|pergola|quiosco|kiosco|carpa|arbol|portal|arco|escalera)\b/.test(normalizedForKind);
-
-              const socketNote = isArchitecturalOrScene
-                ? `ESTRUCTURA / ESCENARIO INDEPENDIENTE: NO lo encojas a escala de mano aunque el socket sugerido sea "${socket}". Modélalo apoyado limpiamente sobre el suelo (minY = 0, ninguna vértice debajo de y = 0), centrado en X=0 y Z=0, con escala realista (aprox. 1.2m a 2.6m de ancho/alto para edificios/muros o 0.6m a 1.3m para mobiliario).`
-                : socket === 'leftHand' || socket === 'rightHand'
-                  ? `Objeto equipable en mano (${socket}): escala aprox. 0.25m-0.75m, agarre centrado cerca de (0,0,0).`
-                  : socket === 'back'
-                    ? `Objeto para espalda (back): escala aprox. 0.35m-0.85m, centrado en (0,0,0).`
-                    : socket === 'head'
-                      ? `Objeto para cabeza (head): escala aprox. 0.20m-0.45m, centrado en (0,0,0).`
-                      : `Objeto independiente: apoyado limpiamente sobre el suelo (y >= 0), centrado en X=0 y Z=0.`;
-
-              const systemInstruction = `Eres un experto arquitecto 3D y programador de Three.js (versión r128) para un videojuego 3D.
-Construye modelos 3D limpios, simétricos, con acabados profesionales y siluetas inmediatamente reconocibles.
-
-REGLAS OBLIGATORIAS DE THREE.JS r128:
-1. El código se ejecuta dentro de \`new Function('THREE', code)\`. NO uses \`import\`, \`export\`, \`require\`, ni crees \`scene\`, \`camera\` o \`renderer\`.
-2. Compatibilidad ESTRICTA con Three.js r128: NO uses \`CapsuleGeometry\`, NO uses \`RoundedBoxGeometry\`, NO uses \`MeshPhysicalMaterial\`.
-   Usa únicamente geometrías estándar r128: \`BoxGeometry\`, \`CylinderGeometry\`, \`SphereGeometry\`, \`TorusGeometry\`, \`ConeGeometry\`, \`OctahedronGeometry\`, \`TubeGeometry\`, \`LatheGeometry\`, \`ExtrudeGeometry\`.
-3. Crea \`const group = new THREE.Group();\` y añade entre 12 y 34 mallas bien proporcionadas usando \`THREE.MeshStandardMaterial\` con \`color\`, \`metalness\`, \`roughness\` realistas (madera/piedra con roughness 0.72-0.95 y metalness 0.02-0.08; metales con metalness 0.8-0.95; vidrios emisivos cálidos o semitransparentes).
-4. PROHIBICIONES GEOMÉTRICAS CRÍTICAS:
-   - PROHIBIDO simular triángulos, hastiales, frontones o arcos apilando cajas en escalera ("escalera de cajas"). Para hastiales triangulares, tejados inclinados complejos o arcos, usa SIEMPRE \`new THREE.Shape()\` + \`new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false })\` y ajusta sus dimensiones exactamente al ángulo del tejado para que NO sobresalga por encima.
-   - PROHIBIDO el z-fighting o caras coplanares idénticas: nunca coloques dos mallas a la misma coordenada exacta en una cara. Separa marcos, puertas, ventanas, carteles y listones al menos \`0.012m\` hacia fuera respecto a la pared, y usa postes de esquina o desplazamientos ligeros para que listones perpendiculares no se solapen en las esquinas.
-   - Si el prompt pide listones, tablas, troncos, piedras o ladrillos: DEJA huecos físicos visibles entre piezas (\`0.015m\` a \`0.025m\`), alterna ligeramente el tono de color (variación sutil HSL/RGB entre piezas) y coloca un núcleo interior oscuro o mortero ligeramente retraído para dar profundidad real.
-   - Edificios/cabañas deben verse bien en 360°: incluye zócalo/base en \`y = 0\`, tejado a dos aguas con alero sobresaliente, puerta enmarcada con dintel y picaporte unido a la hoja, y ventanas con marco en fachada y laterales.
-5. ${socketNote}
-6. El código DEBE terminar siempre con \`return group;\`.
-7. Responde únicamente mediante el esquema JSON solicitado.`;
-
-              const contents = repairError && previousCode
-                ? `Corrige este código Three.js r128 para el prompt "${cleanPrompt}" (socket: ${socket}).
-Error de ejecución en Three.js r128: ${String(repairError)}
-Código previo que falló:
-\`\`\`js
-${String(previousCode)}
-\`\`\`
-Devuelve el objeto JSON completo con el código corregido y funcional en r128 terminando en \`return group;\`.`
-                : `Genera el modelo 3D Three.js r128 detallado y sin solapamientos ni cajas en escalera para este prompt: "${cleanPrompt}". Socket sugerido: ${socket}.`;
-
-              const responseSchema = {
-                type: Type.OBJECT,
-                properties: {
-                  name: { type: Type.STRING, description: 'Nombre corto del objeto en español (máximo 30 caracteres)' },
-                  icon: { type: Type.STRING, description: 'Un único emoji representativo' },
-                  socket: { type: Type.STRING, description: 'Socket recomendado: rightHand, leftHand, back o head' },
-                  code: { type: Type.STRING, description: 'Código JavaScript puro compatible con Three.js r128 que crea const group = new THREE.Group() y termina con return group;' },
-                  explanation: { type: Type.STRING, description: 'Breve explicación en español del modelo generado' }
-                },
-                required: ['name', 'icon', 'socket', 'code', 'explanation']
+              const extractNumber = (filePath: string, regex: RegExp): number => {
+                try {
+                  if (!fs.existsSync(filePath)) return 0;
+                  const txt = fs.readFileSync(filePath, 'utf8');
+                  const m = txt.match(regex);
+                  return m ? Number(m[1] || 0) : 0;
+                } catch {
+                  return 0;
+                }
               };
 
-              const attemptsPlan: Array<{ model: string; thinkingLevel: any; delayAfterMs: number }> = [
-                { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.MEDIUM, delayAfterMs: 800 },
-                { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.MEDIUM, delayAfterMs: 600 },
-                { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.LOW, delayAfterMs: 700 },
-                { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.LOW, delayAfterMs: 0 }
-              ];
-
-              let result: any = null;
-              let lastErr: any = null;
-              let usedModel = 'gemini-4-hydrogen';
-
-              for (let i = 0; i < attemptsPlan.length; i++) {
-                const step = attemptsPlan[i];
+              const readJsonMeta = (filePath: string): { updatedAt: number; count: number } => {
                 try {
-                  usedModel = step.model;
-                  result = await ai.models.generateContent({
-                    model: step.model,
-                    contents,
-                    config: {
-                      systemInstruction,
-                      thinkingConfig: { thinkingLevel: step.thinkingLevel },
-                      responseMimeType: 'application/json',
-                      responseSchema
-                    }
+                  if (!fs.existsSync(filePath)) return { updatedAt: 0, count: 0 };
+                  const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                  if (Array.isArray(parsed)) return { updatedAt: 0, count: parsed.length };
+                  const arr = Array.isArray(parsed?.objects)
+                    ? parsed.objects
+                    : (Array.isArray(parsed?.items) ? parsed.items : []);
+                  return { updatedAt: Number(parsed?.updatedAt || 0), count: arr.length };
+                } catch {
+                  return { updatedAt: 0, count: 0 };
+                }
+              };
+
+              const bakedObjectsAt = extractNumber(
+                path.resolve(__dirname, 'src/systems/worldObjectsDefaults.js'),
+                /export const DEFAULT_PLACED_WORLD_OBJECTS_UPDATED_AT\s*=\s*(\d+)/
+              );
+              const bakedLayoutAt = extractNumber(
+                path.resolve(__dirname, 'src/systems/worldLayoutSystem.js'),
+                /export const DEFAULT_WORLD_LAYOUT\s*=\s*\{[\s\S]*?"updatedAt":\s*(\d+)/
+              );
+              const bakedPresetsAt = extractNumber(
+                path.resolve(__dirname, 'src/systems/customItemStorage.js'),
+                /export const DEFAULT_3D_PRESETS_UPDATED_AT\s*=\s*(\d+)/
+              );
+
+              const pubObjMeta = readJsonMeta(path.resolve(__dirname, 'public/assets/data/world_placed_objects.json'));
+              const locObjMeta = readJsonMeta(path.resolve(__dirname, 'assets/data/world_placed_objects.json'));
+              const pubLayMeta = readJsonMeta(path.resolve(__dirname, 'public/assets/data/world_layout.json'));
+              const locLayMeta = readJsonMeta(path.resolve(__dirname, 'assets/data/world_layout.json'));
+              const pubPreMeta = readJsonMeta(path.resolve(__dirname, 'public/assets/data/custom_3d_items.json'));
+              const locPreMeta = readJsonMeta(path.resolve(__dirname, 'assets/data/custom_3d_items.json'));
+
+              const diskObjectsAt = Math.max(pubObjMeta.updatedAt, locObjMeta.updatedAt);
+              const diskLayoutAt = Math.max(pubLayMeta.updatedAt, locLayMeta.updatedAt);
+              const diskPresetsAt = Math.max(pubPreMeta.updatedAt, locPreMeta.updatedAt);
+
+              const needsRebake =
+                diskObjectsAt > bakedObjectsAt ||
+                diskLayoutAt > bakedLayoutAt ||
+                diskPresetsAt > bakedPresetsAt;
+
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({
+                success: true,
+                bakedObjectsAt,
+                bakedLayoutAt,
+                bakedPresetsAt,
+                diskObjectsAt,
+                diskObjectsCount: Math.max(pubObjMeta.count, locObjMeta.count),
+                diskLayoutAt,
+                diskPresetsAt,
+                diskPresetsCount: Math.max(pubPreMeta.count, locPreMeta.count),
+                needsRebake
+              }));
+            } catch (err) {
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: false, error: String(err) }));
+            }
+          });
+
+          server.middlewares.use('/api/baked-world-bundle', (_req, res) => {
+            try {
+              const targetRepoPaths = [
+                'src/systems/worldObjectsDefaults.js',
+                'src/systems/worldLayoutSystem.js',
+                'src/systems/customItemStorage.js',
+                'public/assets/data/world_placed_objects.json',
+                'public/assets/data/world_layout.json',
+                'public/assets/data/custom_3d_items.json',
+                'assets/data/world_placed_objects.json',
+                'assets/data/world_layout.json',
+                'assets/data/custom_3d_items.json'
+              ];
+              const files: Array<{ repoPath: string; content: string }> = [];
+              for (const relPath of targetRepoPaths) {
+                const abs = path.resolve(__dirname, relPath);
+                if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+                  files.push({
+                    repoPath: relPath,
+                    content: fs.readFileSync(abs, 'utf8')
                   });
-                  lastErr = null;
-                  break;
-                } catch (callErr: any) {
-                  lastErr = callErr;
-                  const errMsg = String(callErr?.message || callErr || '');
-                  const isTransient = Number(callErr?.status) === 503 || /\b503\b|UNAVAILABLE|high demand|overloaded/i.test(errMsg);
-                  if (!isTransient || i === attemptsPlan.length - 1) break;
-                  if (step.delayAfterMs > 0) {
-                    await new Promise(resolve => setTimeout(resolve, step.delayAfterMs));
-                  }
                 }
               }
-              if (lastErr) throw lastErr;
-
-              const rawText = (result?.text ?? '').trim();
-              if (!rawText) {
-                return sendJson(502, { error: 'Gemini devolvió una respuesta vacía.' });
-              }
-
-              const parsed = JSON.parse(rawText);
-              if (!parsed || !parsed.code) {
-                return sendJson(502, { error: 'La respuesta JSON de Gemini no incluye código Three.js.' });
-              }
-
-              return sendJson(200, {
-                ...parsed,
-                model: usedModel
-              });
-            } catch (err: any) {
-              console.warn('[Vite API] /api/generate-3d error:', err);
-              const statusCode = Number(err?.status || err?.statusCode || 500);
-              const msg = String(err?.message || err || 'Error desconocido en Gemini API');
-              if (statusCode === 403 || statusCode === 400 || /PERMISSION_DENIED|API_KEY_INVALID|API key not valid/i.test(msg)) {
-                return sendJson(statusCode === 400 ? 400 : 403, {
-                  error: 'La API key de Gemini no es válida o no tiene permisos. Revísala o selecciónala en Settings > Secrets.',
-                  code: 'API_KEY_ERROR',
-                  details: msg
-                });
-              }
-              if (statusCode === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
-                return sendJson(429, {
-                  error: 'Se ha alcanzado el límite de cuota de Gemini API (429 RESOURCE_EXHAUSTED). Puedes esperar unos momentos o revisar tu clave en Settings > Secrets.',
-                  code: 'RESOURCE_EXHAUSTED',
-                  details: msg
-                });
-              }
-              if (statusCode === 503 || /\b503\b|UNAVAILABLE|high demand|overloaded/i.test(msg)) {
-                return sendJson(503, {
-                  error: 'El modelo Gemini está experimentando alta demanda temporal (503 UNAVAILABLE). Vuelve a intentarlo en unos segundos.',
-                  code: 'UNAVAILABLE',
-                  details: msg
-                });
-              }
-              if (statusCode === 404 || /NOT_FOUND/i.test(msg)) {
-                return sendJson(404, {
-                  error: `Modelo Gemini no encontrado o no disponible: ${msg}`,
-                  code: 'NOT_FOUND'
-                });
-              }
-              return sendJson(500, { error: msg });
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: true, files }));
+            } catch (err) {
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: false, error: String(err) }));
             }
           });
         },

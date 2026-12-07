@@ -48,6 +48,19 @@ export function openDevPanel() {
     switchTab(currentTab);
 }
 
+export function openDevPanelTab(tabId = 'assets') {
+    if (!DEV_CONFIG.enabled) return;
+    currentTab = tabId || 'assets';
+    openDevPanel();
+    if (devModalRoot) {
+        const tabBtns = devModalRoot.querySelectorAll('.devTabBtn');
+        tabBtns.forEach((b) => {
+            const isTarget = b.getAttribute('data-tab') === currentTab;
+            b.classList.toggle('active', isTarget);
+        });
+    }
+}
+
 export function closeDevPanel() {
     if (!devModalRoot) return;
     cleanupEquipmentDebugger();
@@ -113,7 +126,7 @@ function buildDevModal() {
                     <span class="devSuiteIcon">🛠️</span>
                     <div>
                         <div class="devSuiteTitle">Monteserín Academy — Developer Suite</div>
-                        <div class="devSuiteSubtitle">Herramientas de depuración, salto de misiones, calibración y generación 3D</div>
+                        <div class="devSuiteSubtitle">Herramientas de depuración, salto de misiones, calibración y estudio 3D</div>
                     </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:12px;">
@@ -126,7 +139,7 @@ function buildDevModal() {
             <div class="devSuiteTabs">
                 <button class="devTabBtn active" data-tab="missions">🚩 Salto de Misiones</button>
                 <button class="devTabBtn" data-tab="equipment">🎒 Acople 3D al Player</button>
-                ${isLocalEditorRuntime() ? '<button class="devTabBtn" data-tab="modelGenerator">✨ Generador 3D (Three.js)</button>' : ''}
+                ${isLocalEditorRuntime() ? '<button class="devTabBtn" data-tab="modelGenerator">📚 Estudio y Biblioteca 3D</button>' : ''}
                 <button class="devTabBtn" data-tab="worldEditor">🌐 Modo Dios &bull; Mundo</button>
                 <button class="devTabBtn" data-tab="assets">📁 Gestor de Recursos (Slots)</button>
                 <button class="devTabBtn" data-tab="battery">⏳ Batería / Tiempo</button>
@@ -173,17 +186,17 @@ function switchTab(tabId) {
         renderEquipmentDebuggerTab(content);
     } else if (tabId === 'modelGenerator') {
         if (!isLocalEditorRuntime()) {
-            content.innerHTML = '<div style="padding:24px;text-align:center;color:#94a3b8;">El Generador 3D solo está activo en entorno de desarrollo PC / AI Studio.</div>';
+            content.innerHTML = '<div style="padding:24px;text-align:center;color:#94a3b8;">El Estudio 3D solo está activo en entorno de desarrollo PC / AI Studio.</div>';
             return;
         }
-        content.innerHTML = '<div style="padding:24px;text-align:center;color:#ffd54f;">⏳ Cargando Generador 3D Studio...</div>';
+        content.innerHTML = '<div style="padding:24px;text-align:center;color:#ffd54f;">⏳ Cargando Estudio y Biblioteca 3D...</div>';
         import('./modelGeneratorDebugger.js').then((mod) => {
             if (currentTab !== 'modelGenerator') return;
             modelGenCleanupFn = mod.cleanupModelGeneratorDebugger;
             content.innerHTML = '';
             mod.renderModelGeneratorTab(content);
         }).catch((err) => {
-            content.innerHTML = `<div style="padding:24px;color:#f87171;">Error cargando Generador 3D: ${String(err?.message || err)}</div>`;
+            content.innerHTML = `<div style="padding:24px;color:#f87171;">Error cargando Estudio 3D: ${String(err?.message || err)}</div>`;
         });
     } else if (tabId === 'worldEditor') {
         renderWorldEditorTab(content);

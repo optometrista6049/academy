@@ -19,7 +19,7 @@ import { registerCollidableInGrid, rebuildSpatialGrid, registerVisualInChunk, un
 import { createIndividualTree } from '../environment/trees.js';
 import { createIndividualRock } from '../environment/rocks.js';
 import { DEFAULT_PLACED_WORLD_OBJECTS, DEFAULT_PLACED_WORLD_OBJECTS_UPDATED_AT } from './worldObjectsDefaults.js';
-import { DEV_CONFIG, isLocalEditorRuntime } from '../config/devConfig.js';
+import { DEV_CONFIG, isLocalEditorRuntime, isViteDevServerRuntime } from '../config/devConfig.js';
 import { resolveVersionedAssetUrl } from './repoAssetResolver.js';
 import { syncColorChestVisualState } from '../cinematics/colorChestPuzzle.js';
 
@@ -42,7 +42,14 @@ const proceduralIndividualFactories = new Map();
 function stripRedundantCodeForSnapshot(list) {
     if (!Array.isArray(list)) return [];
     return list.map(obj => {
-        if (obj && typeof obj === 'object' && obj.source === 'custom' && obj.sourceId && obj.code) {
+        if (
+            obj &&
+            typeof obj === 'object' &&
+            obj.source === 'custom' &&
+            obj.sourceId &&
+            obj.code &&
+            getCustomItemById(obj.sourceId)
+        ) {
             return { ...obj, code: null };
         }
         return obj;
@@ -631,7 +638,8 @@ export function saveWorldObjects(objectsList, explicitUpdatedAt = null, options 
     }
 
     let localSaved = false;
-    const serialized = JSON.stringify(normalized);
+    const compactForStorage = stripRedundantCodeForSnapshot(normalized);
+    const serialized = JSON.stringify(compactForStorage);
     try {
         localStorage.setItem(STORAGE_KEY, serialized);
         localStorage.setItem(STORAGE_UPDATED_KEY, String(ts));
@@ -1559,7 +1567,7 @@ export async function loadAndSpawnWorldObjects() {
     if (isSpawningWorldObjects) return;
     isSpawningWorldObjects = true;
     try {
-        await waitForInitialWorldSync(2500);
+        await waitForInitialWorldSync(6000);
 
         const saved = getSavedWorldObjects();
         if (!saved || saved.length === 0) return;
@@ -1769,7 +1777,15 @@ export function deleteUploadedModel(id) {
  * Exporta el escenario completo como cadena JSON formateada.
  */
 export function exportWorldObjectsJSON() {
-    const list = getSavedWorldObjects();
+    const list = getSavedWorldObjects().map((obj) => {
+        if (obj && typeof obj === 'object' && obj.source === 'custom' && obj.sourceId && !obj.code) {
+            const preset = getCustomItemById(obj.sourceId);
+            if (preset?.code) {
+                return { ...obj, code: preset.code };
+            }
+        }
+        return obj;
+    });
     return JSON.stringify(list, null, 2);
 }
 
@@ -1925,7 +1941,7 @@ function sendWorldServerSync(payload) {
 let isWorldServerSyncInitialized = false;
 let worldSyncPromise = null;
 
-function waitForInitialWorldSync(timeoutMs = 2500) {
+function waitForInitialWorldSync(timeoutMs = 6000) {
     if (!worldSyncPromise) return Promise.resolve();
     return Promise.race([
         worldSyncPromise,
@@ -1977,9 +1993,9 @@ export function initWorldServerSync() {
             let data = null;
             let isDevApi = false;
 
-            if (localEditor) {
+            if (localEditor && isViteDevServerRuntime()) {
                 const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-                const timer = controller ? setTimeout(() => controller.abort(), 2200) : null;
+                const timer = controller ? setTimeout(() => controller.abort(), 3000) : null;
                 const res = await fetch('/api/world-objects', {
                     cache: 'no-store',
                     signal: controller ? controller.signal : undefined
@@ -2080,6 +2096,11 @@ export function initWorldServerSync() {
                     localStorage.setItem(VERSIONS_KEY, JSON.stringify(capped));
                     sendWorldServerSync({ action: 'save-versions', versions: capped });
                 }
+            }
+            if (isDevApi && isViteDevServerRuntime()) {
+                import('./bakeSystem.js')
+                    .then((m) => m.autoReconcileBakedCodeIfNeeded().catch(() => {}))
+                    .catch(() => {});
             }
         } catch (e) {
             console.warn('[WorldObjectsManager] Sincronización inicial con servidor omitida o en modo estático:', e?.message || e);

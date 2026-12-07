@@ -1,34 +1,13 @@
 /* ======================================================
-   MONTESERIN ACADEMY - THREE.JS CODE SANDBOX & GEMINI CLIENT
-   Validador/polyfill estricto para Three.js r128 y cliente ligero
-   hacia el endpoint servidor /api/generate-3d (Gemini API).
+   MONTESERIN ACADEMY - THREE.JS CODE SANDBOX (r128)
+   Validador y normalizador estricto para código Three.js r128
+   pegado desde el chat o editado en el Estudio 3D.
    ====================================================== */
 
 import * as THREE from 'three';
 
-const GEMINI_3D_ENABLED_KEY = 'monteserin_gemini_3d_enabled_v1';
-
-export function isGeminiThreeEnabled() {
-    try {
-        if (typeof localStorage === 'undefined') return false;
-        const raw = localStorage.getItem(GEMINI_3D_ENABLED_KEY);
-        // Desactivado por defecto para priorizar catálogo local; usar ✨ Forzar Gemini o activar manualmente
-        return raw === 'true';
-    } catch (_) {
-        return false;
-    }
-}
-
-export function setGeminiThreeEnabled(enabled) {
-    try {
-        if (typeof localStorage !== 'undefined') {
-            localStorage.setItem(GEMINI_3D_ENABLED_KEY, enabled ? 'true' : 'false');
-        }
-    } catch (_) {}
-}
-
 /**
- * Limpia markdown/imports/exports de código externo (Gemini o Chat IA) y convierte
+ * Limpia markdown/imports/exports de código externo (p. ej. del chat) y convierte
  * primitivas modernas incompatibles (CapsuleGeometry r129+, RoundedBoxGeometry)
  * en equivalentes puros de Three.js r128 antes de compilar.
  */
@@ -41,7 +20,7 @@ export function sanitizeAndUpgradeR128ThreeCode(rawText) {
         text = fenceMatch[1].trim();
     }
 
-    // Eliminar posibles imports/exports si el modelo los incluyó
+    // Eliminar posibles imports/exports si el bloque los incluyó
     text = text
         .replace(/^\s*import\s+.*?;\s*$/gm, '')
         .replace(/^\s*export\s+(?:default\s+)?/gm, '')
@@ -87,7 +66,7 @@ export function sanitizeAndUpgradeR128ThreeCode(rawText) {
 }
 
 /**
- * Ejecuta en sandbox el código generado para asegurar que compila, devuelve un
+ * Ejecuta en sandbox el código para asegurar que compila, devuelve un
  * THREE.Object3D real y contiene al menos una malla visible en Three.js r128.
  */
 export function verifyRuntimeThreeCode(code) {
@@ -115,88 +94,4 @@ export function verifyRuntimeThreeCode(code) {
         throw new Error('El modelo devuelto no contiene ninguna malla (THREE.Mesh).');
     }
     return true;
-}
-
-/**
- * Solicita código Three.js r128 al endpoint servidor /api/generate-3d (Gemini API)
- * y verifica que compila en runtime con 1 reintento automático de auto-reparación.
- */
-export async function generateThreeCodeWithGemini(prompt, suggestedSocket = 'rightHand', options = {}) {
-    const onProgress = typeof options === 'function' ? options : options?.onProgress;
-    if (typeof onProgress === 'function') {
-        onProgress({ status: 'loading', message: 'Consultando Gemini API...' });
-    }
-
-    const requestServerGemini = async (payload) => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 90000);
-        try {
-            const res = await fetch('/api/generate-3d', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                signal: controller.signal,
-                body: JSON.stringify(payload)
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) {
-                const msg = data?.error || `El servidor devolvió HTTP ${res.status}`;
-                const err = new Error(msg);
-                err.status = res.status;
-                err.code = data?.code;
-                throw err;
-            }
-            return data;
-        } catch (err) {
-            if (err?.name === 'AbortError') {
-                throw new Error('Tiempo de espera agotado al contactar con /api/generate-3d.');
-            }
-            throw err;
-        } finally {
-            clearTimeout(timer);
-        }
-    };
-
-    const firstData = await requestServerGemini({
-        prompt,
-        socket: suggestedSocket
-    });
-    let code = sanitizeAndUpgradeR128ThreeCode(firstData?.code || '');
-    let finalMeta = firstData;
-
-    try {
-        if (!code || !/THREE\./.test(code)) {
-            throw new Error('La respuesta de Gemini no contiene código Three.js válido.');
-        }
-        verifyRuntimeThreeCode(code);
-    } catch (firstErr) {
-        if (typeof onProgress === 'function') {
-            onProgress({ status: 'loading', message: `Auto-corrigiendo código r128 (${firstErr.message})...` });
-        }
-        const retryData = await requestServerGemini({
-            prompt,
-            socket: suggestedSocket,
-            repairError: firstErr.message,
-            previousCode: code || firstData?.code || ''
-        });
-        code = sanitizeAndUpgradeR128ThreeCode(retryData?.code || '');
-        if (!code || !/THREE\./.test(code)) {
-            throw firstErr;
-        }
-        verifyRuntimeThreeCode(code);
-        finalMeta = retryData;
-    }
-
-    const usedModel = finalMeta?.model || 'gemini-4-hydrogen';
-    if (typeof onProgress === 'function') {
-        onProgress({ status: 'ready', message: `⚡ Lista (${usedModel})` });
-    }
-
-    return {
-        name: finalMeta?.name,
-        icon: finalMeta?.icon,
-        socket: finalMeta?.socket || suggestedSocket,
-        explanation: finalMeta?.explanation,
-        code,
-        model: usedModel
-    };
 }

@@ -71,7 +71,7 @@ import {
     commitStagedWorldLayout,
     reloadWorldLayoutFromStorage
 } from '../systems/worldLayoutSystem.js';
-import { bakeCurrentWorldToCode } from '../systems/bakeSystem.js';
+import { prepareAllProjectAssetsForExport } from '../systems/bakeSystem.js';
 import { collidables, addCollidable, removeCollidable } from '../entities/collisions.js';
 import { rebuildSpatialGrid } from '../systems/chunkSystem.js';
 import { lockInput, unlockInput } from '../systems/inputLockSystem.js';
@@ -713,13 +713,17 @@ export function exitGodMode(force = false) {
             onConfirm: async () => {
                 commitStagedWorldLayout({ skipServerSync: true });
                 commitStagedWorldObjects({ skipServerSync: true });
-                const bakeRes = await bakeCurrentWorldToCode();
+                const prepRes = await prepareAllProjectAssetsForExport({
+                    includeWorldBake: true,
+                    includeResourceSync: true
+                });
+                const bakeRes = prepRes?.bakeRes;
                 if (bakeRes?.success) {
                     hasUnsavedChanges = false;
                     pendingChangesCount = 0;
                     stagedInstancedBackups = [];
                     const localNote = bakeRes.localSaved === false ? ' (caché local llena, pero disco OK)' : '';
-                    showDevToast(`✅ ¡Horneado en disco y código! (${bakeRes.objectsCount} objetos, ${bakeRes.npcsCount} NPCs)${localNote}`, 5000);
+                    showDevToast(`✅ ¡Horneado y consolidado en código! (${bakeRes.objectsCount} objetos, ${bakeRes.npcsCount} NPCs)${localNote}`, 5500);
                 } else {
                     hasUnsavedChanges = true;
                     if (pendingChangesCount < 1) pendingChangesCount = 1;
@@ -2663,30 +2667,38 @@ function setupHUDEvents() {
         };
     }
 
-    // Botón Unificado: Guardar y Hornear Escenario (Opción A)
+    // Botón Unificado: Guardar y Hornear Escenario (Opción A + Consolidación F9 para Git)
     const unifiedSaveBtn = hudContainer.querySelector('#godUnifiedSaveBtn');
     if (unifiedSaveBtn) {
-        unifiedSaveBtn.onclick = async () => {
+        const executeUnifiedSave = async (alsoPrepAssets = true) => {
             unifiedSaveBtn.disabled = true;
             unifiedSaveBtn.textContent = '⏳ Guardando y Horneando...';
-            showDevToast('💾 Guardando cambios y horneando en disco y código fuente...', 3000);
+            showDevToast('💾 Guardando cambios y consolidando código fuente (.js + .json)...', 3000);
 
             try {
                 // 1. Volcar cambios staged en memoria a LocalStorage (sin disparar POST paralelo que compita con el horneado)
                 commitStagedWorldLayout({ skipServerSync: true });
                 commitStagedWorldObjects({ skipServerSync: true });
 
-                // 2. Hornear directamente desde memoria viva al disco (.js + .json) y verificar conteo confirmado
-                const bakeRes = await bakeCurrentWorldToCode();
+                // 2. Hornear directamente desde memoria viva al disco (.js + .json) y consolidar recursos F9 pendientes
+                const prepRes = await prepareAllProjectAssetsForExport({
+                    includeWorldBake: true,
+                    includeResourceSync: alsoPrepAssets
+                });
+                const bakeRes = prepRes?.bakeRes;
 
                 if (bakeRes?.success) {
                     hasUnsavedChanges = false;
                     pendingChangesCount = 0;
                     stagedInstancedBackups = [];
                     const localNote = bakeRes.localSaved === false ? ' · caché navegador limitada, disco OK' : '';
+                    const syncedDocsCount = (prepRes?.docsSync?.syncedDocs || 0) + (prepRes?.docsSync?.syncedBindings || 0);
+                    const f9Note = alsoPrepAssets
+                        ? ` · F9 listo${syncedDocsCount > 0 ? ` (${syncedDocsCount} doc/enlace(s))` : ''}`
+                        : '';
                     showDevToast(
-                        `✅ ¡Horneado confirmado en disco! (${bakeRes.objectsCount} objetos, ${bakeRes.npcsCount} NPCs, ${bakeRes.customItemsCount ?? 0} ítems 3D${localNote})`,
-                        5500
+                        `✅ ¡Listo para exportar a GitHub! (${bakeRes.objectsCount} objetos, ${bakeRes.npcsCount} NPCs, ${bakeRes.customItemsCount ?? 0} ítems 3D${f9Note}${localNote})`,
+                        6000
                     );
                 } else {
                     // Mantener estado pendiente en el HUD si el servidor no confirmó escritura en disco
@@ -2710,6 +2722,26 @@ function setupHUDEvents() {
                 unifiedSaveBtn.disabled = false;
                 renderHUDContent();
             }
+        };
+
+        unifiedSaveBtn.onclick = () => {
+            showDevModalDialog({
+                title: '💾 Guardar, Hornear y Preparar para GitHub',
+                message: `
+                    <div>Se guardará y fijará todo el escenario actual de <strong>Modo Dios</strong> directamente en los archivos de código fuente (<code>.js</code> y <code>.json</code>).</div>
+                    <label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;padding:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.38);border-radius:8px;cursor:pointer;font-size:0.8rem;color:#d1fae5;">
+                        <input type="checkbox" id="godSaveAlsoPrepAssetsChk" checked style="margin-top:2px;" />
+                        <span><strong>Activar también la preparación del Gestor de Recursos F9</strong> (consolidar PDFs/imágenes, <code>docs_manifest.json</code> y <code>.GLB</code> en disco para tu push manual a GitHub).</span>
+                    </label>
+                `,
+                confirmText: '✅ Guardar, Hornear y Preparar',
+                cancelText: 'Cancelar',
+                onConfirm: () => {
+                    const chk = document.getElementById('godSaveAlsoPrepAssetsChk');
+                    const alsoPrepAssets = chk ? Boolean(chk.checked) : true;
+                    executeUnifiedSave(alsoPrepAssets);
+                }
+            });
         };
     }
 

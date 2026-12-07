@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { scene } from '../core/scene.js';
 
 import { getHeightAt } from '../terrain/terrainHeight.js';
+import { resolveVersionedAssetUrl } from './repoAssetResolver.js';
 
 export function loadModel(
     url,
@@ -15,8 +16,11 @@ export function loadModel(
 ) {
     return new Promise((resolve) => {
         const loader = new GLTFLoader();
+        const resolvedUrl = (url && !/^(https?:|data:|blob:)/i.test(url))
+            ? (resolveVersionedAssetUrl(url) || url)
+            : url;
 
-        loader.load(url, function(gltf) {
+        loader.load(resolvedUrl, function(gltf) {
             const model = gltf.scene;
 
             // =========================

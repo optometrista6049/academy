@@ -26,15 +26,17 @@ let currentAction;
 const actions = {};
 
 import { getEntityTransform } from '../../systems/worldLayoutSystem.js';
+import { resolveVersionedAssetUrl } from '../../systems/repoAssetResolver.js';
 
 export function loadTelerinNPC(){
 
     console.log('LOAD TELERIN NPC');
     const transform = getEntityTransform('npcs', 'Telerín', { x: -4, z: 2, rotationY: 0, scale: 1.8 });
+    const modelUrl = resolveVersionedAssetUrl('assets/models/npc/TelerinNPC.glb') || 'assets/models/npc/TelerinNPC.glb';
 
     return loadModel(
 
-        'assets/models/npc/TelerinNPC.glb',
+        modelUrl,
 
         transform.x,
         transform.z,

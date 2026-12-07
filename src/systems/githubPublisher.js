@@ -14,6 +14,7 @@ import {
     buildExportableDocsPackage
 } from './pdfDocumentStore.js';
 import { getGlbFromLocalCache } from './worldObjectsManager.js';
+import { isViteDevServerRuntime } from '../config/devConfig.js';
 
 const GITHUB_CONFIG_STORAGE_KEY = 'monteserin_github_sync_cfg_v1';
 const GITHUB_API_BASE = 'https://api.github.com';
@@ -323,7 +324,8 @@ export async function collectLocalAssetsForGitHub({
     modelsList = [],
     pendingLogoDataUrl = null,
     pendingCarnetDataUrl = null,
-    remoteTreeMap = new Map()
+    remoteTreeMap = new Map(),
+    includeWorldBake = true
 } = {}) {
     const toUpload = [];
     const toDelete = [];
@@ -503,6 +505,72 @@ export async function collectLocalAssetsForGitHub({
         }
     }
 
+    // 5. RANURA 5 (Opcional / por defecto): Escenario de Modo Dios (.js + .json)
+    if (includeWorldBake) {
+        const coveredRepoPaths = new Set();
+        if (isViteDevServerRuntime()) {
+            try {
+                const bundleRes = await fetch(`/api/baked-world-bundle?v=${Date.now()}`, { cache: 'no-store' });
+                const ctype = (bundleRes.headers.get('content-type') || '').toLowerCase();
+                if (bundleRes.ok && ctype.includes('application/json')) {
+                    const bundleData = await bundleRes.json();
+                    const files = Array.isArray(bundleData?.files) ? bundleData.files : [];
+                    for (const item of files) {
+                        if (!item?.repoPath || typeof item.content !== 'string') continue;
+                        coveredRepoPaths.add(item.repoPath);
+                        const bytes = textToUint8Array(item.content);
+                        totalChecked++;
+                        const gitSha = await computeGitBlobSha1(bytes);
+                        const remoteEntry = remoteTreeMap.get(item.repoPath);
+                        if (!remoteEntry || remoteEntry.sha !== gitSha) {
+                            const isJs = item.repoPath.endsWith('.js');
+                            toUpload.push({
+                                slot: isJs ? 'world-code' : 'world-data',
+                                label: isJs ? `Código Escenario (${item.repoPath.split('/').pop()})` : `Manifiesto Escenario (${item.repoPath.split('/').pop()})`,
+                                repoPath: item.repoPath,
+                                bytes,
+                                size: bytes.byteLength,
+                                gitSha,
+                                status: remoteEntry ? 'modified' : 'new'
+                            });
+                        } else {
+                            syncedCount++;
+                        }
+                    }
+                }
+            } catch (err) {
+                errors.push(`Escenario (.js/.json): ${err?.message || err}`);
+            }
+        }
+
+        const worldJsonFiles = ['world_placed_objects.json', 'world_layout.json', 'custom_3d_items.json'];
+        for (const fname of worldJsonFiles) {
+            const pubRepoPath = `public/assets/data/${fname}`;
+            if (coveredRepoPaths.has(pubRepoPath)) continue;
+            try {
+                const bytes = await fetchLocalAssetBytes(`assets/data/${fname}`);
+                totalChecked++;
+                const gitSha = await computeGitBlobSha1(bytes);
+                const remoteEntry = remoteTreeMap.get(pubRepoPath);
+                if (!remoteEntry || remoteEntry.sha !== gitSha) {
+                    toUpload.push({
+                        slot: 'world-data',
+                        label: `Escenario (${fname})`,
+                        repoPath: pubRepoPath,
+                        bytes,
+                        size: bytes.byteLength,
+                        gitSha,
+                        status: remoteEntry ? 'modified' : 'new'
+                    });
+                } else {
+                    syncedCount++;
+                }
+            } catch (_) {
+                // Ignorar si algún JSON opcional no existe en la vista estática
+            }
+        }
+    }
+
     return {
         toUpload,
         toDelete,
@@ -600,8 +668,9 @@ export async function publishAssetsToGitHub({
     const summaryParts = [];
     if (filesToUpload.length > 0) summaryParts.push(`+${filesToUpload.length} recurso(s)`);
     if (filesToDelete.length > 0) summaryParts.push(`-${filesToDelete.length} obsoleto(s)`);
+    const hasWorldChanges = filesToUpload.some((f) => f.slot === 'world-code' || f.slot === 'world-data');
     const finalMsg = String(commitMessage || '').trim() ||
-        `F9 Asset Sync: ${summaryParts.join(', ')} en public/assets/`;
+        `${hasWorldChanges ? 'World & F9 Asset Sync' : 'F9 Asset Sync'}: ${summaryParts.join(', ')}`;
 
     const newCommitRes = await githubRequest(
         `/repos/${latestState.owner}/${latestState.repo}/git/commits`,

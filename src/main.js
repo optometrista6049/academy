@@ -374,7 +374,7 @@ async function startGame(){
     initMobileJoystick();
 
     
-    await waitForInitialLayoutSync(1500);
+    await waitForInitialLayoutSync(5000);
 
     initMicrochipHuntSystem();
 
@@ -440,7 +440,7 @@ async function startGame(){
             teleronPromise,
             mueblePromise
         ]),
-        new Promise((resolve) => setTimeout(resolve, 5000))
+        new Promise((resolve) => setTimeout(resolve, 7000))
     ]);
 
     const elapsed = performance.now() - loadStartTime;

@@ -46,3 +46,16 @@ export function isLocalEditorRuntime() {
     return false;
 }
 
+/**
+ * Indica si estamos ejecutando específicamente frente al servidor Vite con backend /api/*
+ * (preview del chat ais-dev-*.run.app, localhost o LAN dev), excluyendo la vista compartida
+ * estática (ais-pre-*.run.app) y GitHub Pages donde no existen endpoints /api/*.
+ */
+export function isViteDevServerRuntime() {
+    if (!isLocalEditorRuntime()) return false;
+    if (typeof window === 'undefined') return false;
+    if (window.location?.protocol === 'file:') return false;
+    const host = (window.location?.hostname || '').toLowerCase();
+    if (!host || host.startsWith('ais-pre-')) return false;
+    return true;
+}

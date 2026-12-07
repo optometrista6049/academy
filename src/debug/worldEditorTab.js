@@ -29,9 +29,9 @@ import {
 } from '../systems/worldObjectsManager.js';
 import { commitStagedWorldLayout } from '../systems/worldLayoutSystem.js';
 import { runtimeState } from '../state/runtimeState.js';
-import { showDevToast, closeDevPanel } from './devPanel.js';
+import { showDevToast, closeDevPanel, openDevPanelTab } from './devPanel.js';
 import { showDevModalDialog } from './devModalDialog.js';
-import { bakeCurrentWorldToCode } from '../systems/bakeSystem.js';
+import { prepareAllProjectAssetsForExport } from '../systems/bakeSystem.js';
 import { getHeightAt } from '../terrain/terrainHeight.js';
 
 export function renderWorldEditorTab(container) {
@@ -53,13 +53,22 @@ export function renderWorldEditorTab(container) {
                         </div>
                     </div>
                 </div>
-                <div style="display:flex;gap:10px;align-items:center;">
-                    <button id="devBakeToCodeBtn" class="devWorldActionBtn primary" style="background:#059669;border:1px solid #34d399;color:#ffffff;font-weight:700;padding:10px 16px;box-shadow:0 0 10px rgba(16,185,129,0.35);" title="Fijar permanentemente el estado actual del mapa en los archivos de código fuente (.js) para Git y GitHub">
-                        💾 Fijar Todo en Código (Git)
-                    </button>
-                    <button id="devEnterGodModeBtn" class="devEnterGodBtn">
-                        🚀 Entrar en Modo Dios (En Vivo)
-                    </button>
+                <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end;">
+                    <div style="display:flex;gap:10px;align-items:center;">
+                        <button id="devBakeToCodeBtn" class="devWorldActionBtn primary" style="background:#059669;border:1px solid #34d399;color:#ffffff;font-weight:700;padding:10px 16px;box-shadow:0 0 10px rgba(16,185,129,0.35);" title="Fijar permanentemente el estado actual del mapa en los archivos de código fuente (.js) para exportación manual a GitHub">
+                            💾 Fijar Todo en Código (Git)
+                        </button>
+                        <button id="devJumpToAssetsTabBtn" class="devWorldActionBtn" style="padding:10px 12px;" title="Ir al Gestor de Recursos (F9) para exportar o publicar en GitHub">
+                            📁 Gestor Recursos
+                        </button>
+                        <button id="devEnterGodModeBtn" class="devEnterGodBtn">
+                            🚀 Entrar en Modo Dios (En Vivo)
+                        </button>
+                    </div>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:0.74rem;color:#cbd5e1;cursor:pointer;" title="Activa automáticamente la consolidación de PDFs, docs_manifest.json y modelos GLB del Gestor de Recursos F9">
+                        <input type="checkbox" id="devBakeIncludeAssetsChk" checked />
+                        <span>📦 Preparar también recursos F9 (PDFs, manifest y GLBs) para exportar a GitHub</span>
+                    </label>
                 </div>
             </div>
 
@@ -279,24 +288,36 @@ function renderPlacedObjectsTableHTML(objects) {
 }
 
 function setupWorldEditorEvents(container) {
-    // 0. Fijar todo el escenario en código fuente (Git)
+    // 0. Fijar todo el escenario en código fuente (Git) + preparar recursos F9 opcional
     const bakeBtn = container.querySelector('#devBakeToCodeBtn');
+    const includeAssetsChk = container.querySelector('#devBakeIncludeAssetsChk');
     if (bakeBtn) {
-        bakeBtn.onclick = async () => {
+        const executeWorldAndAssetsBake = async (includeAssets) => {
             bakeBtn.disabled = true;
-            bakeBtn.textContent = '⏳ Fijando en Código...';
-            showDevToast('⏳ Fijando escenario actual en los archivos de código fuente (.js)...', 2500);
+            bakeBtn.textContent = '⏳ Consolidando en Código...';
+            showDevToast('⏳ Fijando escenario actual en código fuente (.js + .json)...', 2500);
 
             try {
                 commitStagedWorldLayout({ skipServerSync: true });
                 commitStagedWorldObjects({ skipServerSync: true });
 
-                const res = await bakeCurrentWorldToCode();
-                if (res.success) {
+                const prepRes = await prepareAllProjectAssetsForExport({
+                    includeWorldBake: true,
+                    includeResourceSync: includeAssets
+                });
+                const res = prepRes?.bakeRes;
+                if (res?.success) {
                     markWorldChangesSynced();
-                    showDevToast(`✅ ¡Horneado en disco y código! (${res.npcsCount ?? 4} NPCs, ${res.objectsCount ?? 0} objetos, ${res.customItemsCount ?? 0} ítems 3D). Ya puedes sincronizar con GitHub.`, 5500);
+                    const syncedDocsCount = (prepRes?.docsSync?.syncedDocs || 0) + (prepRes?.docsSync?.syncedBindings || 0);
+                    const docsInfo = includeAssets
+                        ? ` · F9 listo${syncedDocsCount > 0 ? ` (${syncedDocsCount} doc/enlace(s) consolidados)` : ''}`
+                        : '';
+                    showDevToast(
+                        `✅ ¡Código listo para push a GitHub! (${res.npcsCount ?? 4} NPCs, ${res.objectsCount ?? 0} objetos, ${res.customItemsCount ?? 0} ítems 3D${docsInfo})`,
+                        6000
+                    );
                 } else {
-                    showDevToast(`⚠️ Error al fijar en código: ${res.error || res.message}`, 5500);
+                    showDevToast(`⚠️ Error al fijar en código: ${res?.error || res?.message || 'Sin confirmación del servidor'}`, 5500);
                 }
             } catch (err) {
                 showDevToast(`⚠️ Error: ${err.message}`, 4500);
@@ -306,9 +327,36 @@ function setupWorldEditorEvents(container) {
                 renderWorldEditorTab(container);
             }
         };
+
+        bakeBtn.onclick = () => {
+            const defaultIncludeAssets = includeAssetsChk ? Boolean(includeAssetsChk.checked) : true;
+            showDevModalDialog({
+                title: '💾 Consolidar Código para Exportar a GitHub',
+                message: `
+                    <div>Se fijará el escenario actual de <strong>Modo Dios</strong> directamente en los archivos de código fuente (<code>.js</code> y <code>.json</code>).</div>
+                    <label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;padding:10px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.35);border-radius:8px;cursor:pointer;font-size:0.8rem;color:#d1fae5;">
+                        <input type="checkbox" id="devModalPrepAssetsChk" ${defaultIncludeAssets ? 'checked' : ''} style="margin-top:2px;" />
+                        <span><strong>Consolidar también recursos del Gestor F9</strong> (PDFs, <code>docs_manifest.json</code> y modelos <code>.GLB</code>) en el mismo código antes de tu exportación manual a GitHub.</span>
+                    </label>
+                `,
+                confirmText: '✅ Consolidar y Dejar Listo',
+                cancelText: 'Cancelar',
+                onConfirm: () => {
+                    const modalChk = document.getElementById('devModalPrepAssetsChk');
+                    const finalInclude = modalChk ? Boolean(modalChk.checked) : defaultIncludeAssets;
+                    if (includeAssetsChk) includeAssetsChk.checked = finalInclude;
+                    executeWorldAndAssetsBake(finalInclude);
+                }
+            });
+        };
     }
 
-    // 1. Entrar en Modo Dios
+    // 1. Entrar en Modo Dios / Ir a Gestor de Recursos
+    const jumpToAssetsBtn = container.querySelector('#devJumpToAssetsTabBtn');
+    if (jumpToAssetsBtn) {
+        jumpToAssetsBtn.onclick = () => openDevPanelTab('assets');
+    }
+
     const enterGodBtn = container.querySelector('#devEnterGodModeBtn');
     if (enterGodBtn) {
         enterGodBtn.onclick = () => {

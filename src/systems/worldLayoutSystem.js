@@ -29,10 +29,15 @@ export const DEFAULT_WORLD_LAYOUT = {
             "scale": 2.7
         },
         "Telerín": {
-            "x": -4,
-            "z": 2,
+            "x": -132.95023973092253,
+            "z": -216.01182444548317,
             "rotationY": 0,
-            "scale": 1.8
+            "scale": 1.8,
+            "scaleXYZ": {
+                "x": 1.8,
+                "y": 1.8,
+                "z": 1.8
+            }
         },
         "Telerón": {
             "x": 0,
@@ -71,7 +76,7 @@ export const DEFAULT_WORLD_LAYOUT = {
             }
         ]
     },
-    "updatedAt": 1795289865543
+    "updatedAt": 1796639733227
 };
 
 const LAYOUT_STORAGE_KEY = 'monteserin_world_layout';
@@ -94,7 +99,7 @@ function buildNormalizedLayout(sourceLayout, extraHidden = null) {
 /**
  * Permite esperar de forma segura a que termine la sincronización inicial del layout antes de spawnear Player y NPCs.
  */
-export function waitForInitialLayoutSync(timeoutMs = 1500) {
+export function waitForInitialLayoutSync(timeoutMs = 5000) {
     if (typeof window === 'undefined') return Promise.resolve();
     initWorldLayout();
     if (!layoutSyncPromise) return Promise.resolve();

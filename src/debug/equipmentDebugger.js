@@ -109,8 +109,8 @@ export function renderEquipmentDebuggerTab(container) {
                 <!-- 2. OBJETOS -->
                 <div class="devSectionTitle" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;">
                     <span>2. Objeto 3D a Probar</span>
-                    <button id="devGoToGenBtn" class="devSmallBtn" style="color:#d4af37;border-color:rgba(212,175,55,0.4);" title="Ir a la pestaña de Generador 3D con Three.js">
-                        ✨ Crear con IA / Prompt
+                    <button id="devGoToGenBtn" class="devSmallBtn" style="color:#d4af37;border-color:rgba(212,175,55,0.4);" title="Abrir Estudio y Biblioteca 3D para pegar código o gestionar modelos">
+                        📚 Estudio 3D
                     </button>
                 </div>
                 

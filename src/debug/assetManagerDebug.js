@@ -54,6 +54,7 @@ import {
     collectLocalAssetsForGitHub,
     publishAssetsToGitHub
 } from '../systems/githubPublisher.js';
+import { prepareAllProjectAssetsForExport } from '../systems/bakeSystem.js';
 
 const LOGO_ASSET_PATH = 'assets/ui/monteserin_academy_logo_clean.png';
 const CARNET_ASSET_PATH = 'assets/ui/ASPIRANTE.jpg';
@@ -355,7 +356,15 @@ export function renderAssetManagerTab(container) {
                 </div>
             </div>
 
+            <label class="devGithubWorldToggle" title="Al preparar la exportación manual o publicar en GitHub, hornea primero el escenario de Modo Dios (.js + .json) para que viaje junto a los recursos F9.">
+                <input type="checkbox" id="devGhIncludeWorldChk" checked />
+                <span>🌍 Hornear e incluir también escenario de Modo Dios (<code>.js</code> + <code>.json</code>)</span>
+            </label>
+
             <div class="devGithubActions">
+                <button type="button" id="devPrepAllExportBtn" class="devActionBtn" style="background:#059669;border-color:#34d399;color:#ffffff;" title="Consolida en disco tanto el escenario de Modo Dios (.js + .json) como los recursos F9 antes de tu exportación manual o push a GitHub">
+                    📦 Preparar Todo para Exportar (Git)
+                </button>
                 <button type="button" id="devGhCheckBtn" class="devSecondaryBtn">
                     🔍 Comprobar estado en GitHub
                 </button>
@@ -599,10 +608,12 @@ function setupUnifiedAssetManager() {
     const globalBanner = document.getElementById('devRepoGlobalBanner');
     const copyGlobalPromptBtn = document.getElementById('devCopyGlobalSyncPromptBtn');
 
-    // Publicador Directo a GitHub (Opción 1)
+    // Publicador Directo y Preparación para Exportar (Opción 1)
     const ghRepoInput = document.getElementById('devGhRepoInput');
     const ghBranchInput = document.getElementById('devGhBranchInput');
     const ghTokenInput = document.getElementById('devGhTokenInput');
+    const ghIncludeWorldChk = document.getElementById('devGhIncludeWorldChk');
+    const prepAllExportBtn = document.getElementById('devPrepAllExportBtn');
     const ghCheckBtn = document.getElementById('devGhCheckBtn');
     const ghPublishBtn = document.getElementById('devGhPublishBtn');
     const ghForgetBtn = document.getElementById('devGhForgetBtn');
@@ -744,6 +755,10 @@ function setupUnifiedAssetManager() {
                 pendingItems.push(`Modelo 3D ${m.filename}`);
             }
         });
+
+        if (remoteGithubDiffCache?.toUpload?.some((f) => f.slot === 'world-code' || f.slot === 'world-data')) {
+            pendingItems.push('Escenario Modo Dios (.js / .json)');
+        }
 
         const ghPendingCount = remoteGithubDiffCache
             ? (remoteGithubDiffCache.toUpload.length + remoteGithubDiffCache.toDelete.length)
@@ -2204,6 +2219,7 @@ function setupUnifiedAssetManager() {
                     <button type="button" id="devCloseExportBoxBtn" class="devPdfMiniBtn">✕</button>
                 </div>
                 <div class="devPdfExportActions">
+                    <button type="button" id="devBoxPrepAllBtn" class="devPdfMiniBtn" style="background:rgba(16,185,129,0.22);border-color:#34d399;color:#a7f3d0;">🌍 Consolidar Modo Dios + F9 en Código</button>
                     <button type="button" id="devDownloadManifestBtn" class="devPdfMiniBtn">📄 Descargar docs_manifest.json</button>
                     <a href="${escapeHtml(manualGhDocsUrl)}" target="_blank" rel="noopener noreferrer" class="devPdfMiniBtn">📂 Abrir carpeta en GitHub</a>
                     <button type="button" id="devCopyAiPromptBtn" class="devPdfMiniBtn">📋 Copiar instrucción para AI Studio</button>
@@ -2211,6 +2227,11 @@ function setupUnifiedAssetManager() {
                 </div>
             `;
             exportBox.style.display = 'flex';
+
+            const boxPrepAllBtn = document.getElementById('devBoxPrepAllBtn');
+            if (boxPrepAllBtn) {
+                boxPrepAllBtn.onclick = () => promptCompleteProjectPreparation();
+            }
 
             const closeBtn = document.getElementById('devCloseExportBoxBtn');
             if (closeBtn) closeBtn.onclick = () => { exportBox.style.display = 'none'; };
@@ -2327,12 +2348,14 @@ function setupUnifiedAssetManager() {
                 token: cfg.token
             });
 
+            const includeWorldBake = ghIncludeWorldChk ? Boolean(ghIncludeWorldChk.checked) : true;
             const diff = await collectLocalAssetsForGitHub({
                 pdfDocs: existingServerPdfs,
                 modelsList: existingModelsList,
                 pendingLogoDataUrl: pendingLocalLogoDataUrl,
                 pendingCarnetDataUrl: pendingLocalCarnetDataUrl,
-                remoteTreeMap: repoState.remoteTreeMap
+                remoteTreeMap: repoState.remoteTreeMap,
+                includeWorldBake
             });
 
             remoteGithubDiffCache = { ...diff, repoState };
@@ -2390,7 +2413,95 @@ function setupUnifiedAssetManager() {
         }
     }
 
-    async function handlePublishToGitHub() {
+    async function executeCompleteProjectPreparation(includeWorld = true) {
+        if (prepAllExportBtn) {
+            prepAllExportBtn.disabled = true;
+            prepAllExportBtn.textContent = '⏳ Preparando Código...';
+        }
+        setGhStatus('⏳ Consolidando código de proyecto (Modo Dios + Recursos F9)...', 'pending');
+
+        try {
+            const prepRes = await prepareAllProjectAssetsForExport({
+                includeWorldBake: includeWorld,
+                includeResourceSync: true
+            });
+            await refreshAllManagerViews();
+
+            const syncedDocs = prepRes?.docsSync?.syncedDocs || 0;
+            const syncedBindings = prepRes?.docsSync?.syncedBindings || 0;
+            const bakeRes = prepRes?.bakeRes;
+
+            if (!prepRes.hasDevServer) {
+                setGhStatus(
+                    `<div>🟡 <strong>Vista estática (sin servidor Vite):</strong> no se pueden escribir archivos <code>.js</code> desde aquí. Abre la preview del editor en AI Studio para consolidar el código antes de exportar a GitHub, o usa <strong>📦 Exportar</strong> abajo para descargar tus archivos locales.</div>`,
+                    'pending'
+                );
+                showDevToast('🟡 Vista estática: abre la preview del editor para escribir .js en disco', 4500);
+                return prepRes;
+            }
+
+            const worldSummary = includeWorld
+                ? (bakeRes?.success
+                    ? `🌍 <strong>Modo Dios horneado</strong> (${bakeRes.objectsCount} objetos, ${bakeRes.npcsCount} NPCs, ${bakeRes.customItemsCount ?? 0} ítems 3D en <code>.js</code> y <code>.json</code>)`
+                    : `⚠️ <strong>Aviso en Modo Dios:</strong> ${escapeHtml(bakeRes?.error || bakeRes?.message || 'sin confirmar')}`)
+                : '⏭️ Escenario de Modo Dios omitido por tu selección';
+
+            const f9Summary = `📁 <strong>Recursos F9 listos</strong> (${syncedDocs} documento(s) y ${syncedBindings} enlace(s) volcados a disco)`;
+
+            setGhStatus(
+                `<div>✅ <strong>¡Proyecto consolidado y listo para exportar manualmente a GitHub!</strong></div>
+                <div>${worldSummary}</div>
+                <div>${f9Summary}</div>
+                <div style="color:#a7f3d0;">Ya puedes usar las opciones de exportación/push a GitHub de tu repositorio.</div>`,
+                bakeRes?.success || !includeWorld ? 'ok' : 'pending'
+            );
+            showDevToast('✅ ¡Proyecto consolidado en código y listo para exportar a GitHub!', 5000);
+            return prepRes;
+        } catch (err) {
+            setGhStatus(`❌ Error preparando proyecto: ${escapeHtml(err?.message || String(err))}`, 'error');
+            showDevToast('❌ Error al preparar proyecto para exportar');
+            return null;
+        } finally {
+            if (prepAllExportBtn) {
+                prepAllExportBtn.disabled = false;
+                prepAllExportBtn.textContent = '📦 Preparar Todo para Exportar (Git)';
+            }
+        }
+    }
+
+    function promptCompleteProjectPreparation() {
+        const defaultIncludeWorld = ghIncludeWorldChk ? Boolean(ghIncludeWorldChk.checked) : true;
+        showDevModalDialog({
+            title: '📦 Preparar Todo para Exportar a GitHub',
+            message: `
+                <div>Se consolidarán los recursos del <strong>Gestor F9</strong> (<code>docs_manifest.json</code>, PDFs/imágenes y <code>.GLB</code>) en el código del proyecto.</div>
+                <label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;padding:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.38);border-radius:8px;cursor:pointer;font-size:0.8rem;color:#d1fae5;">
+                    <input type="checkbox" id="devModalIncludeWorldPrepChk" ${defaultIncludeWorld ? 'checked' : ''} style="margin-top:2px;" />
+                    <span><strong>Hornear e incluir también el escenario de Modo Dios</strong> (<code>.js</code> + <code>.json</code> con NPCs, objetos e ítems 3D) para que viaje todo junto en tu push manual a GitHub.</span>
+                </label>
+            `,
+            confirmText: '✅ Preparar y Dejar Listo',
+            cancelText: 'Cancelar',
+            onConfirm: () => {
+                const modalChk = document.getElementById('devModalIncludeWorldPrepChk');
+                const includeWorld = modalChk ? Boolean(modalChk.checked) : defaultIncludeWorld;
+                if (ghIncludeWorldChk) ghIncludeWorldChk.checked = includeWorld;
+                executeCompleteProjectPreparation(includeWorld);
+            }
+        });
+    }
+
+    async function executePublishToGitHub(includeWorldBake = true) {
+        if (includeWorldBake) {
+            setGhBusy(true, '⏳ Horneando escenario...');
+            await prepareAllProjectAssetsForExport({
+                includeWorldBake: true,
+                includeResourceSync: true
+            });
+            await refreshAllManagerViews();
+            setGhBusy(false);
+        }
+
         const check = await runGitHubRemoteCheck({ silent: false });
         if (!check) return;
 
@@ -2444,6 +2555,39 @@ function setupUnifiedAssetManager() {
         }
     }
 
+    async function handlePublishToGitHub() {
+        const defaultIncludeWorld = ghIncludeWorldChk ? Boolean(ghIncludeWorldChk.checked) : true;
+        showDevModalDialog({
+            title: '🚀 Confirmar Publicación a GitHub',
+            message: `
+                <div>Se consolidarán y subirán tus recursos de <strong>F9</strong> al repositorio configurado.</div>
+                <label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;padding:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.38);border-radius:8px;cursor:pointer;font-size:0.8rem;color:#d1fae5;">
+                    <input type="checkbox" id="devModalPublishWorldChk" ${defaultIncludeWorld ? 'checked' : ''} style="margin-top:2px;" />
+                    <span><strong>Hornear e incluir también el escenario de Modo Dios</strong> (<code>.js</code> + <code>.json</code>) en el mismo commit de GitHub.</span>
+                </label>
+            `,
+            confirmText: '🚀 Publicar Ahora',
+            cancelText: 'Cancelar',
+            onConfirm: () => {
+                const modalChk = document.getElementById('devModalPublishWorldChk');
+                const includeWorld = modalChk ? Boolean(modalChk.checked) : defaultIncludeWorld;
+                if (ghIncludeWorldChk) ghIncludeWorldChk.checked = includeWorld;
+                executePublishToGitHub(includeWorld);
+            }
+        });
+    }
+
+    if (prepAllExportBtn) {
+        prepAllExportBtn.onclick = () => promptCompleteProjectPreparation();
+    }
+    if (ghIncludeWorldChk) {
+        ghIncludeWorldChk.onchange = () => {
+            const savedCfg = getGitHubConfig();
+            if (savedCfg.ownerRepo && savedCfg.token) {
+                runGitHubRemoteCheck({ silent: true });
+            }
+        };
+    }
     if (ghRepoInput) {
         ghRepoInput.oninput = () => persistGhInputs();
         ghRepoInput.onblur = () => {

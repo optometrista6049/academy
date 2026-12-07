@@ -1,8 +1,8 @@
 /* ======================================================
-   MONTESERIN ACADEMY - 3D MODEL GENERATOR & STUDIO (DEV TAB)
-   Pestaña dedicada para generar, editar y compilar modelos
-   Three.js mediante prompts de texto, código en vivo y
-   guardado persistente en la biblioteca de objetos.
+   MONTESERIN ACADEMY - 3D STUDIO & OBJECT LIBRARY (DEV TAB)
+   Pestaña dedicada para editar, pegar código del chat y compilar
+   modelos Three.js r128 en vivo, exportar .GLB/.PNG/.JSON y
+   gestionar la biblioteca persistente para Acople y Modo Dios.
    ====================================================== */
 
 import * as THREE from 'three';
@@ -18,33 +18,11 @@ import {
     importItemsJSON,
     updateCustomItemName
 } from '../systems/customItemStorage.js';
-import { generateThreeModelFromPrompt, buildThreeExternalChatPrompt } from '../systems/threeGeneratorEngine.js';
-import {
-    getAvailableConceptOptions,
-    getCustomSpanishMappings,
-    saveCustomSpanishMapping,
-    deleteCustomSpanishMapping,
-    getOnlineLearnedCacheEntries,
-    deleteOnlineLearnedCacheEntry,
-    clearOnlineLearnedCache,
-    exportSemanticDictionaryJSON,
-    importSemanticDictionaryJSON
-} from '../systems/semanticLexiconResolver.js';
-import {
-    isLocalNeuralEnabled,
-    setLocalNeuralEnabled,
-    hasCachedNeuralVectors,
-    warmupLocalNeuralEngine
-} from '../systems/localSemanticEmbeddings.js';
-import {
-    isGeminiThreeEnabled,
-    setGeminiThreeEnabled,
-    sanitizeAndUpgradeR128ThreeCode
-} from '../systems/threeCodeSandbox.js';
+import { sanitizeAndUpgradeR128ThreeCode } from '../systems/threeCodeSandbox.js';
 import { showDevModalDialog, escapeHtml } from './devModalDialog.js';
 import { showDevToast } from './devPanel.js';
 
-// Estado del visor 3D del generador
+// Estado del visor 3D del estudio
 let genScene = null;
 let genCamera = null;
 let genRenderer = null;
@@ -67,11 +45,6 @@ let genBackLight = null;
 let genResizeObserver = null;
 let genCurrentCode = '';
 let genCurrentId = null;
-let genMaterialOverride = 'auto';
-let genVariantIndex = 0;
-let genLastPrompt = '';
-let genPivotMode = 'auto';
-const genPromptHistory = [];
 
 export function renderModelGeneratorTab(container) {
     const customItems = getCustomItems();
@@ -79,82 +52,23 @@ export function renderModelGeneratorTab(container) {
 
     container.innerHTML = `
         <div class="devGenWrapper">
-            <!-- COLUMNA IZQUIERDA: PROMPT, EDITOR Y ACCIONES -->
+            <!-- COLUMNA IZQUIERDA: AÑADIR DESDE CHAT, EDITOR Y ACCIONES -->
             <div class="devGenLeft styledScrollbar">
-                
-                <!-- SECCIÓN 1: PROMPT GENERADOR -->
-                <div class="devSectionTitle">1. Generación Semántica 3D (Catálogo Local + IA Gemini)</div>
-                <div class="devPromptWrap">
-                    <textarea id="devGenPromptInput" class="devPromptTextarea" placeholder="Describe un objeto, partes o escenas compuestas... Ej: Mesa de madera con cuatro sillas alrededor, Cofre del tesoro con cristal verde dentro, Robot con dos antenas y ruedas, Aparato para alumbrar en la oscuridad..."></textarea>
-                    
-                    <!-- CHIPS DE INSPIRACIÓN RÁPIDA -->
-                    <div class="devPromptChips">
-                        <button class="devChipBtn" data-prompt="Mesa de madera con cuatro sillas alrededor" data-socket="rightHand">🪑 Mesa + 4 Sillas</button>
-                        <button class="devChipBtn" data-prompt="Caja de madera con cristal verde dentro" data-socket="rightHand">💎 Caja + Cristal Dentro</button>
-                        <button class="devChipBtn" data-prompt="Mesa roja con taza blanca encima" data-socket="rightHand">☕ Mesa + Taza</button>
-                        <button class="devChipBtn" data-prompt="Robot con dos antenas y ruedas" data-socket="rightHand">🤖 Robot + Antenas</button>
-                        <button class="devChipBtn" data-prompt="Espada enorme con punta dorada y luz verde" data-socket="rightHand">⚔️ Espada Partes</button>
-                        <button class="devChipBtn" data-prompt="Coche deportivo rojo metalizado" data-socket="rightHand">🏎️ Coche 3D</button>
-                        <button class="devChipBtn" data-prompt="Guitarra acústica de madera" data-socket="rightHand">🎸 Guitarra</button>
-                        <button class="devChipBtn" data-prompt="Destral medieval de hierro" data-socket="rightHand">🪓 Hacha Curva</button>
-                        <button class="devChipBtn" data-prompt="Escudo rúnico azul dorado" data-socket="leftHand">🛡️ Escudo</button>
-                        <button class="devChipBtn" data-prompt="Aparato para alumbrar en la oscuridad" data-socket="rightHand">🔦 Descriptivo</button>
-                    </div>
 
-                    <div class="devFinishBar">
-                        <span class="devFinishLabel">Acabado:</span>
-                        <button type="button" class="devFinishBtn ${genMaterialOverride === 'auto' ? 'active' : ''}" data-finish="auto">Auto</button>
-                        <button type="button" class="devFinishBtn ${genMaterialOverride === 'matte' ? 'active' : ''}" data-finish="matte">🪵 Mate</button>
-                        <button type="button" class="devFinishBtn ${genMaterialOverride === 'metal' ? 'active' : ''}" data-finish="metal">✨ Metal</button>
-                        <button type="button" class="devFinishBtn ${genMaterialOverride === 'glass' ? 'active' : ''}" data-finish="glass">💎 Cristal</button>
-                        <button type="button" class="devFinishBtn ${genMaterialOverride === 'neon' ? 'active' : ''}" data-finish="neon">⚡ Neón</button>
-                        <button type="button" id="devGenVariantBtn" class="devSecondaryBtn" style="margin-left:auto;padding:3px 8px;font-size:0.7rem;" title="Genera otra variante cromática / acabado para el mismo prompt">🎲 Otra Variante</button>
-                        <button type="button" id="devGenPivotToggleBtn" class="devSecondaryBtn" style="padding:3px 8px;font-size:0.7rem;" title="Cambia entre Pivote Auto (centra cabeza/espalda) y Pivote Centrado para cualquier socket">🎯 Pivote: ${genPivotMode === 'center' ? 'Centro' : 'Auto'}</button>
-                    </div>
-
-                    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
-                        <button id="devGenSubmitBtn" class="devActionBtn" style="flex:1;min-width:155px;padding:8px 12px;display:flex;align-items:center;justify-content:center;gap:6px;">
-                            <span>✨ Generar Modelo 3D</span>
+                <!-- SECCIÓN 1: AÑADIR / IMPORTAR CÓDIGO DEL CHAT -->
+                <div class="devSectionTitle">1. Añadir Modelo 3D (Chat o Código Three.js)</div>
+                <div class="devStudioActionBox">
+                    <p class="devStudioActionDesc">
+                        Pídeme cualquier objeto o estructura 3D por este chat y pega aquí el código Three.js (r128) para previsualizarlo, guardarlo en tu biblioteca y usarlo en <strong>Acople al Player</strong> o <strong>Modo Dios</strong>.
+                    </p>
+                    <div class="devStudioActionRow">
+                        <button id="devPasteExternalCodeBtn" class="devActionBtn" style="flex:1;min-width:170px;padding:8px 12px;display:flex;align-items:center;justify-content:center;gap:6px;" title="Pega código Three.js r128 generado en el chat y compílalo al instante">
+                            📥 Pegar Código del Chat
                         </button>
-                        <button id="devTeachWordBtn" class="devSecondaryBtn" style="padding:8px 10px;" title="Abre el gestor unificado del Diccionario Español (palabras enseñadas, caché online y exportar/importar JSON)">
-                            🎓 Diccionario ES
-                        </button>
-                        <button id="devCopyExternalPromptBtn" class="devSecondaryBtn" style="padding:8px 10px;" title="Copia un prompt listo para pegar en ChatGPT, Gemini Web, Claude o DeepSeek gratis">
-                            📋 Chat IA
-                        </button>
-                        <button id="devPasteExternalCodeBtn" class="devSecondaryBtn" style="padding:8px 10px;" title="Pega código Three.js devuelto por un chat externo y compílalo al instante">
-                            📥 Pegar
-                        </button>
-                        <button id="devGenClearBtn" class="devSecondaryBtn" style="padding:8px 10px;" title="Limpiar prompt">
-                            🧹
+                        <button id="devStudioNewBlankBtn" class="devSecondaryBtn" style="padding:8px 12px;" title="Empezar una plantilla Three.js en blanco sin sobreescribir el objeto actual">
+                            ➕ En Blanco
                         </button>
                     </div>
-
-                    <div class="devNeuralBar">
-                        <label class="devNeuralToggleLabel" title="Activa comprensión neuronal local en navegador (Transformers.js) para frases largas sin nombrar el objeto. 1ª carga descarga ~110 MB en caché local del PC.">
-                            <input type="checkbox" id="devNeuralToggle" ${isLocalNeuralEnabled() ? 'checked' : ''} />
-                            <span>🧠 IA Semántica Local (Transformers.js)</span>
-                        </label>
-                        <span id="devNeuralStatus" class="devNeuralStatus">
-                            ${hasCachedNeuralVectors() ? '⚡ Caché lista' : (isLocalNeuralEnabled() ? '⏳ Listo para cargar' : '💤 Desactivada (bajo demanda)')}
-                        </span>
-                    </div>
-
-                    <div class="devGeminiBar">
-                        <label class="devGeminiToggleLabel" title="Modo híbrido: el catálogo local responde sin coste y Gemini API genera modelos Three.js r128 nuevos cuando no existe plantilla exacta.">
-                            <input type="checkbox" id="devGeminiToggle" ${isGeminiThreeEnabled() ? 'checked' : ''} />
-                            <span>✨ IA Gemini (fuera de catálogo)</span>
-                        </label>
-                        <div style="display:flex;align-items:center;gap:6px;min-width:0;">
-                            <span id="devGeminiStatus" class="devGeminiStatus">
-                                ${isGeminiThreeEnabled() ? '⚡ Respaldo híbrido activo' : '💤 Desactivada'}
-                            </span>
-                            <button type="button" id="devForceGeminiBtn" class="devSmallBtn" style="padding:2px 7px;font-size:0.68rem;" title="Genera el prompt actual directamente con Gemini API aunque exista plantilla local">✨ Forzar Gemini</button>
-                        </div>
-                    </div>
-
-                    <div id="devPromptHistoryBar" class="devPromptHistoryBar" style="display:none;"></div>
-                    <div id="devResolutionSourceBadge" class="devResolutionBadge" style="display:none;"></div>
                 </div>
 
                 <!-- SECCIÓN 2: METADATOS DEL OBJETO -->
@@ -479,13 +393,11 @@ return group;`;
     const iconInput = document.getElementById('devItemIconInput');
     const socketSelect = document.getElementById('devItemSocketSelect');
     const codeEditor = document.getElementById('devCodeEditor');
-    const promptInput = document.getElementById('devGenPromptInput');
 
     if (nameInput) nameInput.value = 'Nuevo Objeto';
     if (iconInput) iconInput.value = '✨';
     if (socketSelect) socketSelect.value = 'rightHand';
     if (codeEditor) codeEditor.value = genCurrentCode;
-    if (promptInput) promptInput.value = '';
 
     compileAndPreviewCode(genCurrentCode);
     renderLibraryCards();
@@ -623,7 +535,7 @@ function renderLibraryCards() {
     if (items.length === 0) {
         grid.innerHTML = `
             <div style="grid-column: 1 / -1; text-align:center; padding:24px; color:rgba(255,255,255,0.4); font-size:0.85rem;">
-                No hay modelos guardados. ¡Genera uno nuevo arriba y haz clic en "Guardar en Biblioteca"!
+                No hay modelos guardados. ¡Pega código Three.js del chat o crea uno en blanco y haz clic en "Guardar en Biblioteca"!
             </div>
         `;
         return;
@@ -896,490 +808,24 @@ function switchToEquipmentTabWithItem(item) {
 }
 
 /**
- * Configura los eventos del generador, inputs, botones y herramientas de cámara.
+ * Configura los eventos del estudio 3D, editor de código y herramientas de cámara.
  */
 function setupGeneratorEvents() {
-    // 1. Botón de Generar con Prompt / IA
-    const submitBtn = document.getElementById('devGenSubmitBtn');
-    const promptInput = document.getElementById('devGenPromptInput');
-    const loadingEl = document.getElementById('devGenLoadingEl');
-    const socketSelect = document.getElementById('devItemSocketSelect');
-
-    const neuralToggle = document.getElementById('devNeuralToggle');
-    const neuralStatusEl = document.getElementById('devNeuralStatus');
-
-    const handleNeuralProgress = (info) => {
-        if (!neuralStatusEl || !info) return;
-        if (info.status === 'downloading' && typeof info.progress === 'number') {
-            neuralStatusEl.textContent = `⬇️ ${info.progress}% (${info.message || 'Descargando...'})`;
-            if (loadingEl && loadingEl.style.display !== 'none') {
-                loadingEl.textContent = `IA Semántica Local: ${info.progress}%...`;
-            }
-        } else if (info.message) {
-            neuralStatusEl.textContent = info.status === 'ready' ? `⚡ ${info.message}` : `⏳ ${info.message}`;
-        }
-    };
-
-    if (neuralToggle) {
-        neuralToggle.onchange = async () => {
-            const enabled = Boolean(neuralToggle.checked);
-            setLocalNeuralEnabled(enabled);
-            if (!enabled) {
-                if (neuralStatusEl) neuralStatusEl.textContent = '💤 Desactivada';
-                showDevToast('IA Semántica Local desactivada.');
-                return;
-            }
-            if (neuralStatusEl) neuralStatusEl.textContent = '⏳ Inicializando modelo español...';
-            try {
-                await warmupLocalNeuralEngine(handleNeuralProgress);
-                showDevToast('🧠 IA Semántica Local (Transformers.js) lista en caché.');
-            } catch (err) {
-                console.warn('[ModelGenerator] Error cargando IA local:', err);
-                setLocalNeuralEnabled(false);
-                neuralToggle.checked = false;
-                if (neuralStatusEl) neuralStatusEl.textContent = '⚠️ Error al descargar modelo';
-                showDevToast('⚠️ No se pudo inicializar Transformers.js en este momento.');
-            }
-        };
-    }
-
-    const geminiToggle = document.getElementById('devGeminiToggle');
-    const geminiStatusEl = document.getElementById('devGeminiStatus');
-    const forceGeminiBtn = document.getElementById('devForceGeminiBtn');
-
-    const refreshGeminiStatus = () => {
-        if (!geminiStatusEl) return;
-        geminiStatusEl.textContent = isGeminiThreeEnabled()
-            ? '⚡ Respaldo híbrido activo'
-            : '💤 Desactivada';
-    };
-
-    if (geminiToggle) {
-        geminiToggle.onchange = () => {
-            const enabled = Boolean(geminiToggle.checked);
-            setGeminiThreeEnabled(enabled);
-            refreshGeminiStatus();
-            showDevToast(
-                enabled
-                    ? '✨ Respaldo híbrido con Gemini API activado.'
-                    : 'Gemini API desactivada como respaldo automático.'
-            );
-        };
-    }
-
-    const renderPromptHistory = () => {
-        const bar = document.getElementById('devPromptHistoryBar');
-        if (!bar) return;
-        if (genPromptHistory.length === 0) {
-            bar.style.display = 'none';
-            bar.innerHTML = '';
-            return;
-        }
-        bar.style.display = 'flex';
-        bar.innerHTML = `<span class="devFinishLabel">🕘 Recientes:</span>` + genPromptHistory
-            .map(p => `<button type="button" class="devHistoryChip" data-prompt="${escapeHtml(p)}" title="${escapeHtml(p)}">${escapeHtml(p.length > 26 ? p.slice(0, 24) + '…' : p)}</button>`)
-            .join('');
-
-        bar.querySelectorAll('.devHistoryChip').forEach(btn => {
-            btn.onclick = () => {
-                const p = btn.getAttribute('data-prompt') || '';
-                if (promptInput && p) {
-                    promptInput.value = p;
-                    runGeneration({ keepVariant: false });
-                }
-            };
-        });
-    };
-
-    renderPromptHistory();
-
-    const runGeneration = async ({ keepVariant = false, forceGemini = false } = {}) => {
-        const prompt = promptInput?.value.trim() || '';
-        if (!prompt) {
-            showDevToast('⚠️ Escribe un prompt descriptivo para generar el modelo 3D.');
-            promptInput?.focus();
-            return;
-        }
-
-        if (!keepVariant && prompt !== genLastPrompt) {
-            genVariantIndex = 0;
-        }
-        genLastPrompt = prompt;
-
-        const resBadge = document.getElementById('devResolutionSourceBadge');
-        if (loadingEl) {
-            loadingEl.textContent = forceGemini
-                ? 'Generando modelo 3D directamente con Gemini API...'
-                : 'Analizando cláusulas, léxico español y catálogo 3D...';
-            loadingEl.style.display = 'flex';
-        }
-        submitBtn.disabled = true;
-        submitBtn.textContent = forceGemini ? '✨ Consultando Gemini...' : '⏳ Resolviendo y ensamblando 3D...';
-        if (forceGeminiBtn) forceGeminiBtn.disabled = true;
-
-        try {
-            const useNeural = Boolean(neuralToggle ? neuralToggle.checked : isLocalNeuralEnabled());
-            const useGemini = Boolean(geminiToggle ? geminiToggle.checked : isGeminiThreeEnabled());
-            const generated = await generateThreeModelFromPrompt(
-                prompt,
-                socketSelect?.value || 'rightHand',
-                {
-                    useNeural,
-                    onNeuralProgress: handleNeuralProgress,
-                    useGemini,
-                    forceGemini,
-                    onGeminiProgress: (info) => {
-                        if (geminiStatusEl && info?.message) geminiStatusEl.textContent = `⏳ ${info.message}`;
-                        if (loadingEl && info?.message) loadingEl.textContent = info.message;
-                    },
-                    materialOverride: genMaterialOverride,
-                    variantIndex: genVariantIndex,
-                    pivotMode: genPivotMode
-                }
-            );
-
-            const nameInput = document.getElementById('devItemNameInput');
-            const iconInput = document.getElementById('devItemIconInput');
-            const codeEditor = document.getElementById('devCodeEditor');
-
-            if (nameInput) nameInput.value = generated.name;
-            if (iconInput) iconInput.value = generated.icon;
-            if (socketSelect && generated.socket) socketSelect.value = generated.socket;
-            if (codeEditor) codeEditor.value = generated.code;
-
-            if (resBadge && generated.resolutionMeta) {
-                const tierIcons = {
-                    user_taught: '🎓',
-                    local_template: '🧩',
-                    fuzzy_local: '🪄',
-                    online_semantic: '🌐',
-                    neural_local: '🧠',
-                    gemini_api: '✨',
-                    multi_composite: '🧱',
-                    attribute_composer: '⚙️',
-                    external_paste: '📥'
-                };
-                const tierIcon = tierIcons[generated.resolutionMeta.tier] || '✨';
-                resBadge.style.display = 'flex';
-                resBadge.setAttribute('data-tier', generated.resolutionMeta.tier || 'local');
-                resBadge.textContent = `${tierIcon} Origen: ${generated.resolutionMeta.sourceLabel}`;
-            }
-
-            genCurrentId = null;
-            const prevIdx = genPromptHistory.indexOf(prompt);
-            if (prevIdx !== -1) genPromptHistory.splice(prevIdx, 1);
-            genPromptHistory.unshift(prompt);
-            if (genPromptHistory.length > 6) genPromptHistory.length = 6;
-            renderPromptHistory();
-
-            compileAndPreviewCode(generated.code);
-            renderLibraryCards();
-            updateEditorStatusBadge();
-            showDevToast(`✨ "${generated.name}" listo (${generated.resolutionMeta?.sourceLabel || 'Generado'})`);
-        } catch (err) {
-            console.error('[ModelGenerator] Error generando modelo:', err);
-            if (geminiStatusEl && forceGemini) {
-                geminiStatusEl.textContent = '⚠️ Error en Gemini API';
-            }
-            showDevModalDialog({
-                title: '❌ Error al Generar Modelo 3D',
-                message: `No se pudo generar el modelo:<br><br><code style="display:block;padding:8px;background:rgba(0,0,0,0.45);border-radius:6px;color:#fca5a5;">${escapeHtml(err.message || String(err))}</code>`,
-                confirmText: 'Entendido',
-                cancelText: 'Cerrar',
-                isDanger: true
-            });
-        } finally {
-            if (loadingEl) loadingEl.style.display = 'none';
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = '<span>✨ Generar Modelo 3D</span>';
-            if (forceGeminiBtn) forceGeminiBtn.disabled = false;
-            refreshGeminiStatus();
-        }
-    };
-
-    if (submitBtn && promptInput) {
-        submitBtn.onclick = () => runGeneration({ keepVariant: false, forceGemini: false });
-    }
-    if (forceGeminiBtn && promptInput) {
-        forceGeminiBtn.onclick = () => runGeneration({ keepVariant: false, forceGemini: true });
-    }
-
-    // Controles rápidos de Acabado, Otra Variante y Pivote
-    document.querySelectorAll('.devFinishBtn').forEach(btn => {
-        btn.onclick = () => {
-            const finish = btn.getAttribute('data-finish') || 'auto';
-            genMaterialOverride = finish;
-            document.querySelectorAll('.devFinishBtn').forEach(b => b.classList.toggle('active', b === btn));
-            if (promptInput?.value.trim()) {
-                runGeneration({ keepVariant: true });
-            }
-        };
-    });
-
-    const variantBtn = document.getElementById('devGenVariantBtn');
-    if (variantBtn) {
-        variantBtn.onclick = () => {
-            if (!promptInput?.value.trim()) {
-                showDevToast('⚠️ Escribe un prompt primero para generar variantes.');
-                promptInput?.focus();
-                return;
-            }
-            genVariantIndex = (genVariantIndex + 1) % 5;
-            runGeneration({ keepVariant: true });
-        };
-    }
-
-    const pivotToggleBtn = document.getElementById('devGenPivotToggleBtn');
-    if (pivotToggleBtn) {
-        pivotToggleBtn.onclick = () => {
-            genPivotMode = genPivotMode === 'auto' ? 'center' : 'auto';
-            pivotToggleBtn.textContent = `🎯 Pivote: ${genPivotMode === 'center' ? 'Centro' : 'Auto'}`;
-            pivotToggleBtn.classList.toggle('activeCam', genPivotMode === 'center');
-            if (promptInput?.value.trim()) {
-                runGeneration({ keepVariant: true });
-            } else {
-                showDevToast(genPivotMode === 'center' ? '🎯 Pivote Centrado en (0,0,0) activo.' : '🎯 Pivote Automático según socket.');
-            }
-        };
-    }
-
-    // 1a. Gestor Unificado del Diccionario Español (Palabras Enseñadas + Caché Online + Export/Import)
-    const teachBtn = document.getElementById('devTeachWordBtn');
-    if (teachBtn) {
-        const openUnifiedDictionaryModal = (initialTab = 'taught') => {
-            const concepts = getAvailableConceptOptions();
-            const existing = getCustomSpanishMappings();
-            const onlineEntries = getOnlineLearnedCacheEntries();
-            const currentPromptTerm = (promptInput?.value || '').trim().split(/\s+/).slice(0, 3).join(' ');
-
-            const optionsHtml = concepts
-                .map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)} (${escapeHtml(c.id)})</option>`)
-                .join('');
-
-            const existingRows = Object.entries(existing).map(([term, entry]) => {
-                const cid = typeof entry === 'string' ? entry : (entry?.conceptId || '');
-                const displayTerm = (typeof entry === 'object' && entry?.original) ? entry.original : term;
-                const found = concepts.find(c => c.id === cid);
-                const labelText = found ? found.label : ((typeof entry === 'object' && entry?.label) || cid);
-                return `<div class="devDictRow" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;background:rgba(255,255,255,0.05);border-radius:6px;margin-top:4px;font-size:0.74rem;">
-                    <span><strong>"${escapeHtml(displayTerm)}"</strong> → ${escapeHtml(labelText)}</span>
-                    <button type="button" class="devSmallBtn devDelTaughtTermBtn" data-term="${escapeHtml(term)}" style="color:#f87171;padding:2px 6px;">✖</button>
-                </div>`;
-            }).join('');
-
-            const onlineRows = onlineEntries.map(item => {
-                const srcText = item.sources.length ? item.sources.join(' + ') : 'Online';
-                return `<div class="devDictRow" style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.18);border-radius:6px;margin-top:4px;font-size:0.73rem;">
-                    <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;"><strong>"${escapeHtml(item.term)}"</strong> → ${escapeHtml(item.conceptLabel)} <span style="opacity:0.65;">(${escapeHtml(srcText)})</span></span>
-                    <div style="display:flex;gap:4px;flex-shrink:0;">
-                        ${item.conceptId ? `<button type="button" class="devSmallBtn devPromoteOnlineBtn" data-term="${escapeHtml(item.term)}" data-cid="${escapeHtml(item.conceptId)}" title="Promover a palabra enseñada fija" style="color:#fde047;padding:2px 6px;">⬆️</button>` : ''}
-                        <button type="button" class="devSmallBtn devDelOnlineBtn" data-term="${escapeHtml(item.term)}" title="Borrar de la caché online" style="color:#f87171;padding:2px 6px;">✖</button>
-                    </div>
-                </div>`;
-            }).join('');
-
-            showDevModalDialog({
-                title: '🎓 Gestor Unificado de Diccionario Español',
-                message: `
-                    <div style="display:flex;flex-direction:column;gap:8px;font-size:0.81rem;">
-                        <div style="display:flex;gap:6px;border-bottom:1px solid rgba(255,255,255,0.12);padding-bottom:6px;">
-                            <button type="button" id="devDictTabTaughtBtn" class="devSmallBtn" style="flex:1;background:${initialTab === 'taught' ? 'rgba(212,175,55,0.28)' : 'transparent'};">🎓 Enseñadas (${Object.keys(existing).length})</button>
-                            <button type="button" id="devDictTabOnlineBtn" class="devSmallBtn" style="flex:1;background:${initialTab === 'online' ? 'rgba(56,189,248,0.25)' : 'transparent'};">🌐 Aprendidas Online (${onlineEntries.length})</button>
-                        </div>
-
-                        <div id="devDictPaneTaught" style="display:${initialTab === 'taught' ? 'flex' : 'none'};flex-direction:column;gap:6px;">
-                            <label style="font-weight:600;color:#fde68a;">Palabra o expresión en español:</label>
-                            <input id="devTeachTermInput" type="text" class="devTextInput" value="${escapeHtml(currentPromptTerm)}" placeholder="Ej: birra, chela, chisme, guadaña, varita..." />
-                            <label style="font-weight:600;color:#fde68a;">Modelo 3D asociado:</label>
-                            <select id="devTeachConceptSelect" class="devSelectInput">${optionsHtml}</select>
-                            <div style="max-height:135px;overflow-y:auto;margin-top:4px;" class="styledScrollbar">
-                                ${existingRows || '<div style="opacity:0.65;font-size:0.74rem;padding:6px 0;">Aún no hay palabras enseñadas manualmente.</div>'}
-                            </div>
-                        </div>
-
-                        <div id="devDictPaneOnline" style="display:${initialTab === 'online' ? 'flex' : 'none'};flex-direction:column;gap:6px;">
-                            <div style="display:flex;justify-content:space-between;align-items:center;">
-                                <span style="font-size:0.75rem;color:#7dd3fc;">Términos resueltos vía Wikipedia/Wikcionario/Wikidata ES:</span>
-                                ${onlineEntries.length ? '<button type="button" id="devClearOnlineCacheBtn" class="devSmallBtn" style="color:#fca5a5;font-size:0.7rem;">🧹 Vaciar</button>' : ''}
-                            </div>
-                            <div style="max-height:190px;overflow-y:auto;" class="styledScrollbar">
-                                ${onlineRows || '<div style="opacity:0.65;font-size:0.74rem;padding:6px 0;">La caché online está vacía todavía.</div>'}
-                            </div>
-                        </div>
-
-                        <div style="display:flex;gap:6px;border-top:1px solid rgba(255,255,255,0.12);padding-top:6px;">
-                            <button type="button" id="devDictExportBtn" class="devSecondaryBtn" style="flex:1;padding:4px 8px;font-size:0.73rem;">📤 Exportar Diccionario JSON</button>
-                            <label class="devSecondaryBtn" style="flex:1;padding:4px 8px;font-size:0.73rem;text-align:center;cursor:pointer;">
-                                📥 Importar JSON
-                                <input id="devDictImportInput" type="file" accept=".json,application/json" style="display:none;" />
-                            </label>
-                        </div>
-                    </div>
-                `,
-                confirmText: '💾 Guardar Palabra',
-                cancelText: 'Cerrar',
-                onConfirm: () => {
-                    const termEl = document.getElementById('devTeachTermInput');
-                    const selEl = document.getElementById('devTeachConceptSelect');
-                    const term = termEl?.value?.trim() || '';
-                    const cid = selEl?.value || '';
-                    if (!term || !cid) return;
-                    const saved = saveCustomSpanishMapping(term, cid);
-                    if (saved) {
-                        if (promptInput && !promptInput.value.trim()) promptInput.value = term;
-                        showDevToast(`🎓 Aprendido: "${saved.original || saved.term}" → ${saved.label}`);
-                    }
-                }
-            });
-
-            setTimeout(() => {
-                const tabTaught = document.getElementById('devDictTabTaughtBtn');
-                const tabOnline = document.getElementById('devDictTabOnlineBtn');
-                const paneTaught = document.getElementById('devDictPaneTaught');
-                const paneOnline = document.getElementById('devDictPaneOnline');
-
-                if (tabTaught && tabOnline && paneTaught && paneOnline) {
-                    tabTaught.onclick = () => {
-                        paneTaught.style.display = 'flex';
-                        paneOnline.style.display = 'none';
-                        tabTaught.style.background = 'rgba(212,175,55,0.28)';
-                        tabOnline.style.background = 'transparent';
-                    };
-                    tabOnline.onclick = () => {
-                        paneTaught.style.display = 'none';
-                        paneOnline.style.display = 'flex';
-                        tabTaught.style.background = 'transparent';
-                        tabOnline.style.background = 'rgba(56,189,248,0.25)';
-                    };
-                }
-
-                const termEl = document.getElementById('devTeachTermInput');
-                if (termEl && initialTab === 'taught') termEl.focus();
-
-                document.querySelectorAll('.devDelTaughtTermBtn').forEach(delBtn => {
-                    delBtn.onclick = () => {
-                        const t = delBtn.getAttribute('data-term');
-                        if (t) {
-                            deleteCustomSpanishMapping(t);
-                            delBtn.closest('.devDictRow')?.remove();
-                            showDevToast(`Palabra "${t}" eliminada.`);
-                        }
-                    };
-                });
-
-                document.querySelectorAll('.devPromoteOnlineBtn').forEach(pBtn => {
-                    pBtn.onclick = () => {
-                        const t = pBtn.getAttribute('data-term');
-                        const cid = pBtn.getAttribute('data-cid');
-                        if (t && cid) {
-                            const saved = saveCustomSpanishMapping(t, cid);
-                            if (saved) {
-                                showDevToast(`🎓 Promovida "${t}" a palabra fija.`);
-                                openUnifiedDictionaryModal('taught');
-                            }
-                        }
-                    };
-                });
-
-                document.querySelectorAll('.devDelOnlineBtn').forEach(delBtn => {
-                    delBtn.onclick = () => {
-                        const t = delBtn.getAttribute('data-term');
-                        if (t) {
-                            deleteOnlineLearnedCacheEntry(t);
-                            delBtn.closest('.devDictRow')?.remove();
-                            showDevToast(`Entrada online "${t}" borrada.`);
-                        }
-                    };
-                });
-
-                const clearOnlineBtn = document.getElementById('devClearOnlineCacheBtn');
-                if (clearOnlineBtn) {
-                    clearOnlineBtn.onclick = () => {
-                        clearOnlineLearnedCache();
-                        showDevToast('🧹 Caché semántica online vaciada.');
-                        openUnifiedDictionaryModal('online');
-                    };
-                }
-
-                const exportDictBtn = document.getElementById('devDictExportBtn');
-                if (exportDictBtn) {
-                    exportDictBtn.onclick = () => {
-                        const jsonStr = exportSemanticDictionaryJSON();
-                        const blob = new Blob([jsonStr], { type: 'application/json' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `monteserin_diccionario_es_${Date.now()}.json`;
-                        a.click();
-                        URL.revokeObjectURL(url);
-                        showDevToast('📤 Diccionario exportado en JSON.');
-                    };
-                }
-
-                const importDictInput = document.getElementById('devDictImportInput');
-                if (importDictInput) {
-                    importDictInput.onchange = (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = (ev) => {
-                            const res = importSemanticDictionaryJSON(ev.target.result);
-                            if (res.success) {
-                                showDevToast(`📥 Importadas ${res.customCount} fijas + ${res.onlineCount} online.`);
-                                openUnifiedDictionaryModal('taught');
-                            } else {
-                                showDevToast(`⚠️ Error importando diccionario: ${res.error}`);
-                            }
-                        };
-                        reader.readAsText(file);
-                    };
-                }
-            }, 60);
-        };
-
-        teachBtn.onclick = () => openUnifiedDictionaryModal('taught');
-    }
-
-    // 1b. Opción 3: Copiar Prompt Técnico para Chat IA gratuito externo
-    const copyExtBtn = document.getElementById('devCopyExternalPromptBtn');
-    if (copyExtBtn && promptInput) {
-        copyExtBtn.onclick = async () => {
-            const rawDesc = promptInput.value.trim();
-            if (!rawDesc) {
-                showDevToast('⚠️ Escribe primero el objeto que quieres en el cuadro de descripción.');
-                promptInput.focus();
-                return;
-            }
-            const fullPrompt = buildThreeExternalChatPrompt(rawDesc, socketSelect?.value || 'rightHand');
-            let copied = false;
-            try {
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    await navigator.clipboard.writeText(fullPrompt);
-                    copied = true;
-                }
-            } catch (_) {}
-
-            if (copied) {
-                showDevToast('📋 Prompt copiado. Pégalo en Gemini Web, ChatGPT o Claude y luego usa "📥 Pegar Código".', 4500);
-            } else {
-                showDevModalDialog({
-                    title: '📋 Copiar Prompt para Chat IA Externo',
-                    message: `Copia este texto y pégalo en tu chat gratuito (Gemini, ChatGPT, Claude, DeepSeek...):<textarea id="devModalCopyPromptArea" readonly style="width:100%;height:170px;margin-top:10px;background:#080d0a;color:#86efac;border:1px solid rgba(212,175,55,0.4);border-radius:6px;padding:8px;font-size:0.74rem;resize:vertical;">${escapeHtml(fullPrompt)}</textarea>`,
-                    confirmText: 'Listo',
-                    cancelText: 'Cerrar',
-                    onConfirm: () => {}
-                });
-                setTimeout(() => {
-                    const ta = document.getElementById('devModalCopyPromptArea');
-                    if (ta) { ta.focus(); ta.select(); }
-                }, 60);
-            }
-        };
-    }
-
-    // 1c. Opción 3: Pegar Código de Chat Externo y Compilar en 1 clic
+    // 1. Pegar código Three.js r128 generado en el chat y compilar en 1 clic
     const pasteExtBtn = document.getElementById('devPasteExternalCodeBtn');
     if (pasteExtBtn) {
+        const inferModelNameFromCode = (codeText) => {
+            const groupNameMatch = codeText.match(/group\.name\s*=\s*['"`]([^'"`]{2,36})['"`]/);
+            if (groupNameMatch && groupNameMatch[1] && groupNameMatch[1] !== 'NuevoObjeto') {
+                return groupNameMatch[1].replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+            }
+            const commentMatch = codeText.match(/^\s*\/\/\s*([^\n]{2,36})/m);
+            if (commentMatch && commentMatch[1]) {
+                return commentMatch[1].trim();
+            }
+            return 'Modelo del Chat';
+        };
+
         const applyExternalCode = (rawText) => {
             const clean = sanitizeAndUpgradeR128ThreeCode(rawText);
             if (!clean) {
@@ -1388,21 +834,16 @@ function setupGeneratorEvents() {
             }
             const codeEditor = document.getElementById('devCodeEditor');
             const nameInput = document.getElementById('devItemNameInput');
-            const resBadge = document.getElementById('devResolutionSourceBadge');
             if (codeEditor) codeEditor.value = clean;
-            if (nameInput && promptInput?.value.trim()) {
-                nameInput.value = promptInput.value.trim().slice(0, 28);
+            if (nameInput) {
+                nameInput.value = inferModelNameFromCode(clean);
             }
             genCurrentId = null;
-            if (resBadge) {
-                resBadge.style.display = 'flex';
-                resBadge.setAttribute('data-tier', 'external_paste');
-                resBadge.textContent = '📥 Origen: Código Three.js pegado de chat externo';
-            }
             const ok = compileAndPreviewCode(clean);
+            renderLibraryCards();
             updateEditorStatusBadge();
             if (ok) {
-                showDevToast('✅ Código externo compilado y montado en el visor 3D.');
+                showDevToast('✅ Código del chat compilado. Pulsa "Guardar en Biblioteca" para conservarlo.');
             }
         };
 
@@ -1418,8 +859,8 @@ function setupGeneratorEvents() {
             } catch (_) {}
 
             showDevModalDialog({
-                title: '📥 Pegar Código Three.js Externo',
-                message: `Pega aquí el código devuelto por el chat gratuito y se limpiará y compilará automáticamente:<textarea id="devModalPasteCodeArea" placeholder="const group = new THREE.Group(); ... return group;" style="width:100%;height:180px;margin-top:10px;background:#080d0a;color:#86efac;border:1px solid #10b981;border-radius:6px;padding:8px;font-family:monospace;font-size:0.74rem;resize:vertical;"></textarea>`,
+                title: '📥 Pegar Código Three.js del Chat',
+                message: `Pega aquí el código Three.js (r128) generado en el chat y se limpiará y compilará automáticamente:<textarea id="devModalPasteCodeArea" placeholder="const group = new THREE.Group(); ... return group;" style="width:100%;height:180px;margin-top:10px;background:#080d0a;color:#86efac;border:1px solid #10b981;border-radius:6px;padding:8px;font-family:monospace;font-size:0.74rem;resize:vertical;"></textarea>`,
                 confirmText: '⚡ Compilar Código',
                 cancelText: 'Cancelar',
                 onConfirm: () => {
@@ -1434,29 +875,7 @@ function setupGeneratorEvents() {
         };
     }
 
-    // 2. Chips de sugerencias
-    document.querySelectorAll('.devChipBtn').forEach(btn => {
-        btn.onclick = () => {
-            const prompt = btn.getAttribute('data-prompt');
-            const sock = btn.getAttribute('data-socket');
-            if (promptInput && prompt) promptInput.value = prompt;
-            if (socketSelect && sock) socketSelect.value = sock;
-            if (submitBtn) submitBtn.click();
-        };
-    });
-
-    // 3. Limpiar prompt
-    const clearBtn = document.getElementById('devGenClearBtn');
-    if (clearBtn && promptInput) {
-        clearBtn.onclick = () => {
-            promptInput.value = '';
-            const resBadge = document.getElementById('devResolutionSourceBadge');
-            if (resBadge) resBadge.style.display = 'none';
-            promptInput.focus();
-        };
-    }
-
-    // 4. Compilar código Three.js manualmente
+    // 2. Compilar código Three.js manualmente
     const compileBtn = document.getElementById('devCompileCodeBtn');
     const codeEditor = document.getElementById('devCodeEditor');
     if (compileBtn && codeEditor) {
@@ -1474,12 +893,14 @@ function setupGeneratorEvents() {
         };
     }
 
-    // 5. Botón Nuevo Objeto (Limpio)
+    // 3. Botones Nuevo Objeto (Limpio) en columna izquierda y cabecera de biblioteca
+    const newBlankBtn = document.getElementById('devStudioNewBlankBtn');
+    if (newBlankBtn) {
+        newBlankBtn.onclick = () => startNewItemClean();
+    }
     const newItemBtn = document.getElementById('devNewItemBtn');
     if (newItemBtn) {
-        newItemBtn.onclick = () => {
-            startNewItemClean();
-        };
+        newItemBtn.onclick = () => startNewItemClean();
     }
 
     // 6. Guardar en biblioteca (Actualizar o Crear según genCurrentId)
@@ -1572,7 +993,7 @@ function setupGeneratorEvents() {
     if (exportPngBtn) {
         exportPngBtn.onclick = () => {
             if (!genRenderer || !genScene || !genCamera || !genCurrentObject) {
-                showDevToast('⚠️ Genera o carga un modelo 3D antes de capturar .PNG.');
+                showDevToast('⚠️ Compila o carga un modelo 3D antes de capturar .PNG.');
                 return;
             }
             try {
@@ -1595,7 +1016,7 @@ function setupGeneratorEvents() {
     if (exportGlbBtn) {
         exportGlbBtn.onclick = () => {
             if (!genCurrentObject) {
-                showDevToast('⚠️ Genera o carga un modelo 3D antes de exportar a .GLB.');
+                showDevToast('⚠️ Compila o carga un modelo 3D antes de exportar a .GLB.');
                 return;
             }
             const wasWireframe = genWireframe;
