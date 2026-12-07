@@ -33,7 +33,8 @@ import {
     getActivePdfCatalogLinkMap,
     isLocalOverrideNewerThanServer,
     buildExportableDocsPackage,
-    base64ToPdfBlob
+    base64ToFileBlob,
+    isImageDocSource
 } from '../systems/pdfDocumentStore.js';
 import {
     uploadLocalModelToServer,
@@ -198,12 +199,14 @@ function formatBytes(bytes) {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+const ALLOWED_DOC_EXT_REGEX = /\.(pdf|jpe?g|png|webp)$/i;
+
 function normalizePdfFilenameInput(raw) {
     let val = String(raw || '').trim();
     if (!val) return '';
     val = val.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '');
     if (!val) return '';
-    if (!val.toLowerCase().endsWith('.pdf')) {
+    if (!ALLOWED_DOC_EXT_REGEX.test(val)) {
         val = val.replace(/\.[^.]+$/, '') + '.pdf';
     }
     return val;
@@ -233,13 +236,14 @@ function buildBaselinePdfFallbackList() {
     const manifest = getRepoBaselineDocsManifest();
     const hashes = getRepoAssetHashesMap();
     return Object.entries(hashes)
-        .filter(([assetPath]) => assetPath.toLowerCase().startsWith('assets/docs/') && assetPath.toLowerCase().endsWith('.pdf'))
+        .filter(([assetPath]) => assetPath.toLowerCase().startsWith('assets/docs/') && ALLOWED_DOC_EXT_REGEX.test(assetPath))
         .map(([assetPath, info]) => {
             const fname = assetPath.split('/').pop() || assetPath;
             const mEntry = manifest[fname] || {};
             const fallback = DEFAULT_KNOWN_PDF_META[fname.toLowerCase()] || {};
             return {
                 filename: fname,
+                fileType: isImageDocSource(fname) ? 'image' : 'pdf',
                 url: `./assets/docs/${encodeURIComponent(fname)}`,
                 assetPath: `assets/docs/${fname}`,
                 size: Number(info?.size || 0),
@@ -460,14 +464,14 @@ export function renderAssetManagerTab(container) {
                 <div class="devSlotHeader" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                         <span class="devSlotBadge">RANURA 3 · OPCIÓN 1</span>
-                        <h4 class="devSlotTitle">Gestor de Documentos PDF por Misión (Repo + GitHub)</h4>
+                        <h4 class="devSlotTitle">Gestor de Documentos por Misión (PDF / JPG / PNG · Repo + GitHub)</h4>
                     </div>
                     <span style="font-size:0.7rem;color:#94a3b8;">
                         Fuente única: <code>public/assets/docs/</code> + <code>docs_manifest.json</code> (auto-hash SHA-256)
                     </span>
                 </div>
                 <p class="devSlotDesc">
-                    Organiza los archivos <strong>.PDF</strong> por misión y enlázalos al juego. En cada build Vite genera el hash anti-caché automáticamente para GitHub Pages.
+                    Organiza los archivos <strong>.PDF</strong>, <strong>.JPG</strong>, <strong>.PNG</strong> o <strong>.WEBP</strong> por misión y enlázalos al juego. En cada build Vite genera el hash anti-caché automáticamente para GitHub Pages.
                 </p>
 
                 <div id="devPdfEnvBanner" class="devPdfEnvBanner" style="display:none;"></div>
@@ -476,7 +480,7 @@ export function renderAssetManagerTab(container) {
                     <!-- COLUMNA IZQUIERDA: FORMULARIO DE SUBIDA Y ORGANIZACIÓN -->
                     <div class="devPdfUploadCol">
                         <div class="devPdfColTitle">
-                            <span>📤 Subir, Reemplazar u Organizar PDF</span>
+                            <span>📤 Subir, Reemplazar u Organizar Documento (PDF / Imagen)</span>
                         </div>
 
                         <div class="devSlotInputs">
@@ -506,21 +510,21 @@ export function renderAssetManagerTab(container) {
                                 type="text"
                                 id="devPdfTitleInput"
                                 class="devInputText"
-                                placeholder="Ej: Guía de Higiene Visual y Postural"
+                                placeholder="Ej: Guía de Higiene Visual o Esquema de Temperatura de Color"
                                 autocomplete="off"
                             />
                         </div>
 
                         <div class="devSlotInputs">
                             <label for="devPdfTargetNameInput" style="font-size:0.7rem;color:#a0b0a8;">
-                                Nombre de archivo destino (.pdf):
+                                Nombre de archivo destino (.pdf, .jpg, .png):
                             </label>
                             <input
                                 type="text"
                                 id="devPdfTargetNameInput"
                                 class="devInputText"
                                 value="guia-higienes-postural-2.pdf"
-                                placeholder="ej: m03_manual_seguridad.pdf"
+                                placeholder="ej: m03_temperaturas_color.jpg"
                                 autocomplete="off"
                             />
                             <div id="devPdfTargetPathHint" class="devSlotMeta">
@@ -529,10 +533,10 @@ export function renderAssetManagerTab(container) {
                         </div>
 
                         <div id="devPdfDropZone" class="devPdfDropZone">
-                            <input type="file" id="devPdfFileInput" accept="application/pdf, .pdf" style="display:none;" />
-                            <div style="font-size:1.5rem;line-height:1;">📄</div>
-                            <div style="font-size:0.78rem;font-weight:700;color:#ffd54f;">Haz clic o arrastra tu archivo .PDF aquí</div>
-                            <div style="font-size:0.68rem;color:#8ba094;">Máximo 25 MB · Se conserva el binario original exacto</div>
+                            <input type="file" id="devPdfFileInput" accept="application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png,image/webp,.webp" style="display:none;" />
+                            <div style="font-size:1.5rem;line-height:1;">📄🖼️</div>
+                            <div style="font-size:0.78rem;font-weight:700;color:#ffd54f;">Haz clic o arrastra tu .PDF, .JPG o .PNG aquí</div>
+                            <div style="font-size:0.68rem;color:#8ba094;">Máximo 25 MB · Se conserva el archivo original exacto</div>
                         </div>
 
                         <div id="devPdfFileMetaBox" class="devPdfFileMetaBox">
@@ -542,17 +546,17 @@ export function renderAssetManagerTab(container) {
 
                         <div class="devPdfActionRow">
                             <button id="devUploadPdfBtn" class="devActionBtn" disabled style="opacity:0.5;cursor:not-allowed;flex:1;">
-                                💾 Guardar PDF en el Proyecto
+                                💾 Guardar Documento en el Proyecto
                             </button>
                             <button type="button" id="devSavePdfMetaBtn" class="devSecondaryBtn" style="display:none;">
-                                🏷️ Actualizar solo Misión / Título (sin resubir PDF)
+                                🏷️ Actualizar solo Misión / Título (sin resubir archivo)
                             </button>
                         </div>
 
                         <div id="devPdfVerifyBox" class="devPdfVerifyBox">
                             <span>✅ Guardado en <code>public/assets/docs/</code></span>
                             <a id="devPdfVerifyLink" href="#" target="_blank" rel="noopener noreferrer" class="devPdfMiniBtn">
-                                👁️ Verificar PDF
+                                👁️ Verificar Archivo
                             </a>
                         </div>
 
@@ -562,7 +566,7 @@ export function renderAssetManagerTab(container) {
                     <!-- COLUMNA DERECHA: BIBLIOTECA AGRUPADA POR MISIÓN -->
                     <div class="devPdfLibraryCol">
                         <div class="devPdfColTitle" style="gap:6px;flex-wrap:wrap;">
-                            <span>📚 PDFs por Misión (<span id="devPdfCount">0</span>)</span>
+                            <span>📚 Documentos por Misión (<span id="devPdfCount">0</span>)</span>
                             <div style="display:flex;align-items:center;gap:5px;">
                                 <select id="devPdfLibraryFilter" class="devPdfFilterSelect" title="Filtrar biblioteca por misión">
                                     <option value="all">Todas las misiones</option>
@@ -1274,6 +1278,7 @@ function setupUnifiedAssetManager() {
                 const meta = getEffectiveDocMeta(doc);
                 const isActive = uploadMode === 'existing' && activeTargetFilename.toLowerCase() === doc.filename.toLowerCase();
                 const shortTitle = meta.title ? `${doc.filename} · ${meta.title}` : doc.filename;
+                const docIcon = isImageDocSource(doc.filename) ? '🖼️' : '📄';
                 return `
                     <button type="button"
                         class="devPdfPresetChip ${isActive ? 'active' : ''}"
@@ -1281,7 +1286,7 @@ function setupUnifiedAssetManager() {
                         data-filename="${escapeHtml(doc.filename)}"
                         data-title="${escapeHtml(meta.title)}"
                         title="${escapeHtml(shortTitle)}">
-                        📄 ${escapeHtml(doc.filename)}
+                        ${docIcon} ${escapeHtml(doc.filename)}
                     </button>
                 `;
             }),
@@ -1290,7 +1295,7 @@ function setupUnifiedAssetManager() {
                     class="devPdfPresetChip ${uploadMode === 'new' ? 'active' : ''}"
                     data-mode="new"
                     data-filename="">
-                    ✨ + Nuevo PDF
+                    ✨ + Nuevo Documento
                 </button>
             `
         ].join('');
@@ -1336,7 +1341,7 @@ function setupUnifiedAssetManager() {
         if (targetPathHint) {
             if (!normalized) {
                 const pref = getMissionPrefix(getSelectedMissionMeta().missionId);
-                targetPathHint.innerHTML = `<span style="color:#fca5a5;">Escribe un nombre válido (ej: <code>${escapeHtml(pref || 'm03_')}documento.pdf</code>)</span>`;
+                targetPathHint.innerHTML = `<span style="color:#fca5a5;">Escribe un nombre válido (ej: <code>${escapeHtml(pref || 'm03_')}documento.jpg</code> o <code>.pdf</code>)</span>`;
             } else if (existingMatch) {
                 const mLabel = getEffectiveDocMeta(existingMatch).missionLabel;
                 targetPathHint.innerHTML = `<span>Ruta: <code>public/assets/docs/${escapeHtml(normalized)}</code> · <strong style="color:#fbbf24;">Existe en ${escapeHtml(mLabel)} (se reemplazará)</strong></span>`;
@@ -1350,7 +1355,7 @@ function setupUnifiedAssetManager() {
             uploadBtn.disabled = !canSubmit;
             uploadBtn.style.opacity = canSubmit ? '1' : '0.5';
             uploadBtn.style.cursor = canSubmit ? 'pointer' : 'not-allowed';
-            uploadBtn.textContent = existingMatch ? '🔄 Reemplazar PDF en el Proyecto' : '💾 Guardar Nuevo PDF en el Proyecto';
+            uploadBtn.textContent = existingMatch ? '🔄 Reemplazar Archivo en el Proyecto' : '💾 Guardar Nuevo Archivo en el Proyecto';
         }
 
         if (saveMetaBtn) {
@@ -1366,13 +1371,19 @@ function setupUnifiedAssetManager() {
 
     function handleSelectedFile(file) {
         if (!file) return;
-        const isPdfMime = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-        if (!isPdfMime) {
-            setStatus('⚠️ Selecciona un archivo con extensión .pdf válido.', 'error');
+        const lowerName = String(file.name || '').toLowerCase();
+        const isAllowedMime =
+            file.type === 'application/pdf' ||
+            file.type === 'image/jpeg' ||
+            file.type === 'image/png' ||
+            file.type === 'image/webp' ||
+            ALLOWED_DOC_EXT_REGEX.test(lowerName);
+        if (!isAllowedMime) {
+            setStatus('⚠️ Selecciona un archivo válido (.pdf, .jpg, .jpeg, .png o .webp).', 'error');
             return;
         }
         if (file.size > 25 * 1024 * 1024) {
-            setStatus('⚠️ El PDF supera el límite máximo permitido de 25 MB.', 'error');
+            setStatus('⚠️ El archivo supera el límite máximo permitido de 25 MB.', 'error');
             return;
         }
 
@@ -1393,7 +1404,7 @@ function setupUnifiedAssetManager() {
 
             if (titleInput && !titleInput.value.trim() && uploadMode === 'new') {
                 const cleanTitle = file.name
-                    .replace(/\.pdf$/i, '')
+                    .replace(ALLOWED_DOC_EXT_REGEX, '')
                     .replace(/^m\d{2,3}[_-]+/i, '')
                     .replace(/[_-]+/g, ' ')
                     .trim();
@@ -1410,7 +1421,7 @@ function setupUnifiedAssetManager() {
             updatePathHintAndUploadState();
         };
         reader.onerror = () => {
-            setStatus('❌ No se pudo leer el archivo PDF seleccionado.', 'error');
+            setStatus('❌ No se pudo leer el archivo seleccionado.', 'error');
         };
         reader.readAsDataURL(file);
     }
@@ -1527,8 +1538,8 @@ function setupUnifiedAssetManager() {
                 throw new Error(data.error || `Error HTTP ${res.status}`);
             }
         } catch (err) {
-            if (err && /Error HTTP|cabecera PDF|límite|permitido/i.test(String(err.message || ''))) {
-                setStatus(`❌ Error al guardar PDF: ${err.message || err}`, 'error');
+            if (err && /Error HTTP|cabecera|válid|límite|permitido|soportado/i.test(String(err.message || ''))) {
+                setStatus(`❌ Error al guardar archivo: ${err.message || err}`, 'error');
                 updatePathHintAndUploadState();
                 return;
             }
@@ -1560,7 +1571,7 @@ function setupUnifiedAssetManager() {
                 verifyLink.href = `${finalUrl}?v=${Date.now()}`;
                 verifyLink.onclick = null;
             } else if (localRec?.base64Data) {
-                const blobUrl = URL.createObjectURL(base64ToPdfBlob(localRec.base64Data));
+                const blobUrl = URL.createObjectURL(base64ToFileBlob(localRec.base64Data, finalFilename));
                 verifyLink.href = blobUrl;
                 verifyLink.onclick = () => {
                     setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
@@ -1571,12 +1582,13 @@ function setupUnifiedAssetManager() {
             verifyBox.style.display = 'flex';
         }
 
+        const savedIcon = isImageDocSource(finalFilename) ? '🖼️' : '📄';
         if (savedToServer) {
             setStatus(`✅ "${finalFilename}" guardado en public/assets/docs/ (${missionLabel} · ${formatBytes(finalSize)}).`, 'success');
-            showDevToast(`📄 PDF guardado (${missionLabel}): ${finalFilename}`);
+            showDevToast(`${savedIcon} Documento guardado (${missionLabel}): ${finalFilename}`);
         } else {
             setStatus(`🟡 "${finalFilename}" guardado solo en tu navegador (IndexedDB · ${formatBytes(finalSize)}). Usa 📦 Exportar para fijarlo en GitHub.`, 'warning');
-            showDevToast(`🟡 PDF guardado en prueba local: ${finalFilename}`);
+            showDevToast(`🟡 Documento guardado en prueba local: ${finalFilename}`);
         }
 
         pendingBase64 = null;
@@ -1680,11 +1692,11 @@ function setupUnifiedAssetManager() {
     function buildRegistrySnippet(doc) {
         const meta = getEffectiveDocMeta(doc);
         const baseId = doc.filename
-            .replace(/\.pdf$/i, '')
+            .replace(ALLOWED_DOC_EXT_REGEX, '')
             .replace(/[^a-zA-Z0-9]+(.)/g, (_, ch) => ch.toUpperCase())
             .replace(/^[^a-zA-Z]+/, '') || 'missionDoc';
         const catalogKey = `${baseId}Doc`;
-        const cleanTitle = meta.title || doc.filename.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ');
+        const cleanTitle = meta.title || doc.filename.replace(ALLOWED_DOC_EXT_REGEX, '').replace(/[_-]+/g, ' ');
         return `    // ${meta.missionLabel} (${meta.missionId})
     ${catalogKey}: {
         id: "${catalogKey}",
@@ -1824,13 +1836,16 @@ function setupUnifiedAssetManager() {
 
                     const openUrl = resolveVersionedAssetUrl(doc.assetPath, doc.hash || doc.updatedAt || Date.now());
 
+                    const docIcon = isImageDocSource(doc.filename) ? '🖼️' : '📄';
+                    const docTypeLabel = isImageDocSource(doc.filename) ? 'Imagen' : 'PDF';
+
                     return `
                         <div class="devPdfItemRow">
                             <div class="devPdfItemInfo">
-                                <div class="devPdfItemName" title="${escapeHtml(doc.assetPath)}">📄 ${escapeHtml(doc.filename)}</div>
+                                <div class="devPdfItemName" title="${escapeHtml(doc.assetPath)}">${docIcon} ${escapeHtml(doc.filename)}</div>
                                 ${displayTitle ? `<div class="devPdfItemTitle" title="${escapeHtml(displayTitle)}">${escapeHtml(displayTitle)}</div>` : ''}
                                 <div class="devPdfItemMeta">
-                                    <span>${formatBytes(doc.size)}</span>
+                                    <span>${formatBytes(doc.size)} · ${docTypeLabel}</span>
                                     ${syncBadgeHtml}
                                     <span class="devPdfLinkBadge ${linked ? '' : 'pending'}" title="${linked ? `Conectado en el juego como "${linked.title}" (${linked.catalogId})` : 'Subido al proyecto pero aún no enlazado a ningún documento del Registro'}">
                                         ${linked ? `✓ Enlazado (${escapeHtml(linked.catalogId)})` : '⏳ Pendiente enlazar'}
@@ -1838,19 +1853,19 @@ function setupUnifiedAssetManager() {
                                 </div>
                                 <div class="devPdfAssignRow">
                                     <span class="devPdfAssignLabel">🔗 Usar como:</span>
-                                    <select class="devPdfAssignSelect" data-filename="${escapeHtml(doc.filename)}" title="Asignar este PDF a un documento del Registro del juego">
+                                    <select class="devPdfAssignSelect" data-filename="${escapeHtml(doc.filename)}" title="Asignar este archivo a un documento del Registro del juego">
                                         ${assignOptionsHtml}
                                     </select>
                                 </div>
                             </div>
                             <div class="devPdfItemActions">
-                                <a href="${escapeHtml(openUrl)}" target="_blank" rel="noopener noreferrer" class="devPdfMiniBtn devOpenPdfBtn" data-filename="${escapeHtml(doc.filename)}" data-url="${escapeHtml(openUrl)}" title="Abrir PDF en nueva pestaña">
+                                <a href="${escapeHtml(openUrl)}" target="_blank" rel="noopener noreferrer" class="devPdfMiniBtn devOpenPdfBtn" data-filename="${escapeHtml(doc.filename)}" data-url="${escapeHtml(openUrl)}" title="Abrir en nueva pestaña">
                                     👁️
                                 </a>
-                                <button type="button" class="devPdfMiniBtn devDownloadPdfBtn" data-filename="${escapeHtml(doc.filename)}" data-url="${escapeHtml(openUrl)}" title="Descargar copia exacta del PDF para subir manualmente a GitHub">
+                                <button type="button" class="devPdfMiniBtn devDownloadPdfBtn" data-filename="${escapeHtml(doc.filename)}" data-url="${escapeHtml(openUrl)}" title="Descargar copia exacta del archivo para subir manualmente a GitHub">
                                     ⬇️
                                 </button>
-                                <button type="button" class="devPdfMiniBtn devSelectForEditBtn" data-filename="${escapeHtml(doc.filename)}" title="Reemplazar PDF o cambiar su misión/título">
+                                <button type="button" class="devPdfMiniBtn devSelectForEditBtn" data-filename="${escapeHtml(doc.filename)}" title="Reemplazar archivo o cambiar su misión/título">
                                     🔄
                                 </button>
                                 ${doc.hasLocalOverride ? `
@@ -1889,7 +1904,7 @@ function setupUnifiedAssetManager() {
 
                 if (docEntry?.hasLocalOverride && localRec?.base64Data) {
                     e.preventDefault();
-                    const blobUrl = URL.createObjectURL(base64ToPdfBlob(localRec.base64Data));
+                    const blobUrl = URL.createObjectURL(base64ToFileBlob(localRec.base64Data, fname));
                     const a = document.createElement('a');
                     a.href = blobUrl;
                     a.target = '_blank';
@@ -1907,7 +1922,7 @@ function setupUnifiedAssetManager() {
                 if (!fname) return;
                 const docEntry = existingServerPdfs.find((d) => d.filename === fname);
                 if (docEntry?.localBase64) {
-                    triggerBlobDownload(fname, base64ToPdfBlob(docEntry.localBase64));
+                    triggerBlobDownload(fname, base64ToFileBlob(docEntry.localBase64, fname));
                     showDevToast(`⬇️ Descargado ${fname}`);
                     return;
                 }
@@ -2221,7 +2236,7 @@ function setupUnifiedAssetManager() {
                     const fileObj = pkg.localOnlyFiles.find((x) => x.filename === fname);
                     if (!fileObj) return;
                     if (fileObj.base64Data) {
-                        triggerBlobDownload(fileObj.filename, base64ToPdfBlob(fileObj.base64Data));
+                        triggerBlobDownload(fileObj.filename, base64ToFileBlob(fileObj.base64Data, fileObj.filename));
                         showDevToast(`⬇️ Descargado ${fileObj.filename}`);
                         return;
                     }

@@ -456,15 +456,58 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
             const publicDocsDir = path.resolve(__dirname, 'public/assets/docs');
             const manifestFilename = 'docs_manifest.json';
 
-            const sanitizePdfName = (rawName: string) => {
+            const DOC_EXT_REGEX = /\.(pdf|jpe?g|png|webp)$/i;
+
+            const sanitizeDocName = (rawName: string) => {
               const base = path.basename(String(rawName || '').trim());
               let clean = base.replace(/[^a-zA-Z0-9._-]/g, '_');
               clean = clean.replace(/^\.+/, '');
               if (!clean) clean = `documento_${Date.now()}.pdf`;
-              if (!clean.toLowerCase().endsWith('.pdf')) {
+              if (!DOC_EXT_REGEX.test(clean)) {
                 clean = clean.replace(/\.[^.]+$/, '') + '.pdf';
               }
               return clean;
+            };
+
+            const isImageFilename = (fname: string) => /\.(jpe?g|png|webp)$/i.test(String(fname || ''));
+
+            const validateDocBuffer = (buffer: Buffer, fname: string): string | null => {
+              const lower = fname.toLowerCase();
+              if (lower.endsWith('.pdf')) {
+                if (buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+                  return 'El archivo seleccionado no tiene una cabecera PDF válida (%PDF-).';
+                }
+                return null;
+              }
+              if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+                if (buffer.length < 3 || buffer[0] !== 0xff || buffer[1] !== 0xd8 || buffer[2] !== 0xff) {
+                  return 'El archivo seleccionado no es una imagen JPG válida.';
+                }
+                return null;
+              }
+              if (lower.endsWith('.png')) {
+                if (
+                  buffer.length < 8 ||
+                  buffer[0] !== 0x89 ||
+                  buffer[1] !== 0x50 ||
+                  buffer[2] !== 0x4e ||
+                  buffer[3] !== 0x47
+                ) {
+                  return 'El archivo seleccionado no es una imagen PNG válida.';
+                }
+                return null;
+              }
+              if (lower.endsWith('.webp')) {
+                if (
+                  buffer.length < 12 ||
+                  buffer.subarray(0, 4).toString('ascii') !== 'RIFF' ||
+                  buffer.subarray(8, 12).toString('ascii') !== 'WEBP'
+                ) {
+                  return 'El archivo seleccionado no es una imagen WEBP válida.';
+                }
+                return null;
+              }
+              return 'Formato de documento no soportado.';
             };
 
             const sanitizeMetaText = (raw: unknown, maxLen: number = 120) =>
@@ -530,6 +573,7 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
                 const manifest = readDocsManifest();
                 const docs: Array<{
                   filename: string;
+                  fileType: 'image' | 'pdf';
                   url: string;
                   assetPath: string;
                   size: number;
@@ -547,7 +591,7 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
 
                 if (fs.existsSync(publicDocsDir)) {
                   for (const entry of fs.readdirSync(publicDocsDir)) {
-                    if (!entry.toLowerCase().endsWith('.pdf')) continue;
+                    if (!DOC_EXT_REGEX.test(entry)) continue;
                     const fullPath = path.resolve(publicDocsDir, entry);
                     try {
                       const stat = fs.statSync(fullPath);
@@ -559,6 +603,7 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
                       const savedMeta = manifest[entry];
                       docs.push({
                         filename: entry,
+                        fileType: isImageFilename(entry) ? 'image' : 'pdf',
                         url: `./assets/docs/${encodeURIComponent(entry)}`,
                         assetPath: `assets/docs/${entry}`,
                         size: stat.size,
@@ -611,20 +656,21 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
                   return res.end(JSON.stringify({ error: 'filename y base64Data son requeridos' }));
                 }
 
-                const safeName = sanitizePdfName(filename);
-                const cleanBase64 = String(base64Data).replace(/^data:application\/pdf;base64,|^data:.*?;base64,/i, '');
+                const safeName = sanitizeDocName(filename);
+                const cleanBase64 = String(base64Data).replace(/^data:.*?;base64,/i, '');
                 const buffer = Buffer.from(cleanBase64, 'base64');
 
                 if (!buffer.length || buffer.length > 25 * 1024 * 1024) {
                   res.statusCode = 400;
                   res.setHeader('Content-Type', 'application/json');
-                  return res.end(JSON.stringify({ error: 'El archivo PDF está vacío o supera el límite de 25 MB.' }));
+                  return res.end(JSON.stringify({ error: 'El archivo está vacío o supera el límite de 25 MB.' }));
                 }
 
-                if (buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+                const magicError = validateDocBuffer(buffer, safeName);
+                if (magicError) {
                   res.statusCode = 400;
                   res.setHeader('Content-Type', 'application/json');
-                  return res.end(JSON.stringify({ error: 'El archivo seleccionado no tiene una cabecera PDF válida (%PDF-).' }));
+                  return res.end(JSON.stringify({ error: magicError }));
                 }
 
                 const publicFilePath = path.resolve(publicDocsDir, safeName);
@@ -706,7 +752,7 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
                   res.setHeader('Content-Type', 'application/json');
                   return res.end(JSON.stringify({ error: 'filename es requerido' }));
                 }
-                const safeName = sanitizePdfName(filename);
+                const safeName = sanitizeDocName(filename);
                 const publicFilePath = path.resolve(publicDocsDir, safeName);
                 if (!fs.existsSync(publicFilePath)) {
                   res.statusCode = 404;
@@ -760,7 +806,7 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
 
             if (req.method === 'DELETE') {
               const handleDelete = (rawName: string) => {
-                const safeName = sanitizePdfName(rawName);
+                const safeName = sanitizeDocName(rawName);
                 const publicFilePath = path.resolve(publicDocsDir, safeName);
                 let deleted = false;
                 if (fs.existsSync(publicFilePath)) {
@@ -820,8 +866,18 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
             const pubFile = path.resolve(__dirname, 'public/assets/docs', safeFile);
             if (fs.existsSync(pubFile)) {
               const stat = fs.statSync(pubFile);
-              const isJson = safeFile.toLowerCase().endsWith('.json');
-              res.setHeader('Content-Type', isJson ? 'application/json; charset=utf-8' : 'application/pdf');
+              const lowerFile = safeFile.toLowerCase();
+              const isJson = lowerFile.endsWith('.json');
+              const mimeType = isJson
+                ? 'application/json; charset=utf-8'
+                : lowerFile.endsWith('.jpg') || lowerFile.endsWith('.jpeg')
+                  ? 'image/jpeg'
+                  : lowerFile.endsWith('.png')
+                    ? 'image/png'
+                    : lowerFile.endsWith('.webp')
+                      ? 'image/webp'
+                      : 'application/pdf';
+              res.setHeader('Content-Type', mimeType);
               if (!isJson) {
                 res.setHeader('Content-Disposition', `inline; filename="${safeFile}"`);
               }

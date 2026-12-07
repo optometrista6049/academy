@@ -686,6 +686,18 @@ async function refreshUploadedModelsStatus() {
 }
 
 /**
+ * Marca los cambios en memoria como sincronizados tras un horneado confirmado en disco.
+ */
+export function markWorldChangesSynced() {
+    hasUnsavedChanges = false;
+    pendingChangesCount = 0;
+    stagedInstancedBackups = [];
+    if (isGodModeActive && hudContainer) {
+        renderHUDContent();
+    }
+}
+
+/**
  * Desactiva el Modo Dios y regresa al Player.
  */
 export function exitGodMode(force = false) {
@@ -699,20 +711,23 @@ export function exitGodMode(force = false) {
             cancelText: '🚶 Salir sin Guardar',
             isDanger: false,
             onConfirm: async () => {
-                commitStagedWorldLayout();
-                commitStagedWorldObjects();
-                stagedInstancedBackups = [];
+                commitStagedWorldLayout({ skipServerSync: true });
+                commitStagedWorldObjects({ skipServerSync: true });
                 const bakeRes = await bakeCurrentWorldToCode();
-                if (!bakeRes?.success) {
+                if (bakeRes?.success) {
+                    hasUnsavedChanges = false;
+                    pendingChangesCount = 0;
+                    stagedInstancedBackups = [];
+                    const localNote = bakeRes.localSaved === false ? ' (caché local llena, pero disco OK)' : '';
+                    showDevToast(`✅ ¡Horneado en disco y código! (${bakeRes.objectsCount} objetos, ${bakeRes.npcsCount} NPCs)${localNote}`, 5000);
+                } else {
+                    hasUnsavedChanges = true;
+                    if (pendingChangesCount < 1) pendingChangesCount = 1;
+                    commitStagedWorldLayout();
+                    commitStagedWorldObjects();
                     saveSceneVersion('Guardado local (sin hornear)');
                     saveLayoutVersion('Guardado local (sin hornear)');
-                }
-                hasUnsavedChanges = false;
-                pendingChangesCount = 0;
-                if (bakeRes?.success) {
-                    showDevToast('✅ ¡Escenario guardado y horneado en código (.js + .json) para Git!', 4500);
-                } else {
-                    showDevToast(`⚠️ Guardado en navegador, pero NO horneado en código (.js): ${bakeRes?.error || bakeRes?.message || 'Sin servidor dev'}`, 5500);
+                    showDevToast(`⚠️ Guardado local, pero NO horneado en disco (.js/.json): ${bakeRes?.error || bakeRes?.message || 'Sin servidor dev'}`, 6500);
                 }
                 exitGodMode(true);
             },
@@ -2654,30 +2669,43 @@ function setupHUDEvents() {
         unifiedSaveBtn.onclick = async () => {
             unifiedSaveBtn.disabled = true;
             unifiedSaveBtn.textContent = '⏳ Guardando y Horneando...';
-            showDevToast('💾 Guardando cambios en LocalStorage y horneando en código fuente para Git...', 3000);
+            showDevToast('💾 Guardando cambios y horneando en disco y código fuente...', 3000);
 
             try {
-                // 1. Persistir cambios staged en memoria a LocalStorage y servidor
-                commitStagedWorldLayout();
-                commitStagedWorldObjects();
-                stagedInstancedBackups = [];
+                // 1. Volcar cambios staged en memoria a LocalStorage (sin disparar POST paralelo que compita con el horneado)
+                commitStagedWorldLayout({ skipServerSync: true });
+                commitStagedWorldObjects({ skipServerSync: true });
 
-                // 2. Hornear directamente en el código fuente (.js + .json) para GitHub
+                // 2. Hornear directamente desde memoria viva al disco (.js + .json) y verificar conteo confirmado
                 const bakeRes = await bakeCurrentWorldToCode();
 
-                hasUnsavedChanges = false;
-                pendingChangesCount = 0;
-
-                if (bakeRes.success) {
-                    showDevToast('✅ ¡Escenario guardado en LocalStorage y horneado con éxito en código (.js + .json) para Git!', 5000);
+                if (bakeRes?.success) {
+                    hasUnsavedChanges = false;
+                    pendingChangesCount = 0;
+                    stagedInstancedBackups = [];
+                    const localNote = bakeRes.localSaved === false ? ' · caché navegador limitada, disco OK' : '';
+                    showDevToast(
+                        `✅ ¡Horneado confirmado en disco! (${bakeRes.objectsCount} objetos, ${bakeRes.npcsCount} NPCs, ${bakeRes.customItemsCount ?? 0} ítems 3D${localNote})`,
+                        5500
+                    );
                 } else {
+                    // Mantener estado pendiente en el HUD si el servidor no confirmó escritura en disco
+                    hasUnsavedChanges = true;
+                    if (pendingChangesCount < 1) pendingChangesCount = 1;
+                    commitStagedWorldLayout();
+                    commitStagedWorldObjects();
                     saveSceneVersion('Guardado local (sin hornear)');
                     saveLayoutVersion('Guardado local (sin hornear)');
-                    showDevToast(`⚠️ Guardado en este navegador, pero NO horneado en código (.js): ${bakeRes.error || bakeRes.message}`, 5500);
+                    showDevToast(
+                        `⚠️ NO se horneó en disco (.js/.json): ${bakeRes?.error || bakeRes?.message || 'Error de servidor'}. Mantengo cambios marcados como pendientes.`,
+                        6500
+                    );
                 }
             } catch (err) {
                 console.error('[GodMode] Error guardando escenario:', err);
-                showDevToast(`⚠️ Error al guardar: ${err.message}`, 4000);
+                hasUnsavedChanges = true;
+                if (pendingChangesCount < 1) pendingChangesCount = 1;
+                showDevToast(`⚠️ Error al guardar y hornear: ${err.message}`, 5500);
             } finally {
                 unifiedSaveBtn.disabled = false;
                 renderHUDContent();

@@ -24,8 +24,10 @@ import {
     completeActiveMission,
     startMissionFromData
 } from '../systems/missionManager.js';
-import { mission001, mission002 } from '../systems/missions/missionData.js';
+import { mission001, mission002, mission003 } from '../systems/missions/missionData.js';
 import { getEntityTransform } from '../systems/worldLayoutSystem.js';
+import { getTelerinNPC } from '../entities/npc/telerinNPC.js';
+import { getActiveWorldMeshes } from '../systems/worldObjectsManager.js';
 import { getHeightAt } from '../terrain/terrainHeight.js';
 import { syncMuebleDrawerTransform } from '../entities/objects/muebleObject.js';
 import { collidables } from '../entities/collisions.js';
@@ -40,6 +42,7 @@ import {
     MICROCHIP_SPAWN_POINTS
 } from '../systems/microchipHuntSystem.js';
 import { syncRegistryButtonVisibility } from '../ui/registry/registryUI.js';
+import { syncColorChestVisualState } from '../cinematics/colorChestPuzzle.js';
 
 function resetBaseStateForPreset() {
     clearInventoryAll();
@@ -61,6 +64,10 @@ function resetBaseStateForPreset() {
     gameState.flags.receivedAspirantCard = false;
     gameState.flags.altoScannedCard = false;
     gameState.flags.deliveredMicrochips = false;
+    gameState.flags.talkedToTelerinForM3 = false;
+    gameState.flags.openedColorChest = false;
+    gameState.flags.deliveredTelerinChestDoc = false;
+    gameState.flags.telerinBoardUnlocked = false;
     gameState.flags.collectedMicrochips = [];
     gameState.flags.batterySystemUnlocked = false;
     gameState.flags.registryUnlocked = true;
@@ -79,6 +86,7 @@ function resetBaseStateForPreset() {
     restoreArchiveFromGameState();
     syncMicrochipsFromGameState();
     syncRegistryButtonVisibility();
+    syncColorChestVisualState();
 }
 
 export const MISSION_PRESETS = [
@@ -289,8 +297,116 @@ export const MISSION_PRESETS = [
             updateDiaryContent();
             saveGame();
         }
+    },
+    {
+        id: 'm3_talk_telerin',
+        name: 'Misión 3 (Paso 1): Hablar con Telerín',
+        description: 'Misiones 1 y 2 completadas. Te sitúa frente a Telerín para iniciar la Misión 3.',
+        apply() {
+            applyM1AndM2CompletedBase();
+            const tPos = resolveTelerinPosition();
+            teleportPlayer(tPos.x + 1.8, 0, tPos.z + 1.8);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
+    },
+    {
+        id: 'm3_chest_active',
+        name: 'Misión 3 (Paso 2): Baúl de gemas activo',
+        description: 'Ya has hablado con Telerín. Te sitúa delante del baúl con la cerradura hexagonal lista para resolver.',
+        apply() {
+            applyM1AndM2CompletedBase();
+            gameState.flags.talkedToTelerinForM3 = true;
+            gameState.quests.mission_003 = 'active';
+            startMissionFromData(mission003);
+            const cPos = resolveChestFrontTeleport();
+            teleportPlayer(cPos.x, 0, cPos.z);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
+    },
+    {
+        id: 'm3_eye_scheme_ready',
+        name: 'Misión 3 (Paso 3): Comprensión del ojo miope obtenido',
+        description: 'Baúl abierto y «Comprensión del ojo miope» en el Inventario. Listo para volver con Telerín.',
+        apply() {
+            applyM1AndM2CompletedBase();
+            gameState.flags.talkedToTelerinForM3 = true;
+            gameState.flags.openedColorChest = true;
+            gameState.quests.mission_003 = 'active';
+            startMissionFromData(mission003);
+            completeObjective('openColorChest');
+            addInventoryItem('humanEyeSchemeDoc');
+            const tPos = resolveTelerinPosition();
+            teleportPlayer(tPos.x + 1.8, 0, tPos.z + 1.8);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
     }
 ];
+
+function applyM1AndM2CompletedBase() {
+    resetBaseStateForPreset();
+    gameState.flags.metPanda = true;
+    gameState.flags.metMonty = true;
+    gameState.flags.hasFurnitureKey = true;
+    gameState.flags.openedMueble = true;
+    gameState.flags.drawerOpened = true;
+    gameState.flags.deliveredBox = true;
+    gameState.flags.receivedAspirantCard = true;
+    gameState.flags.altoScannedCard = true;
+    gameState.flags.collectedMicrochips = MICROCHIP_SPAWN_POINTS.map(p => p.id);
+    gameState.flags.deliveredMicrochips = true;
+    gameState.quests.mission_001 = 'completed';
+    gameState.quests.mission_002 = 'completed';
+    addInventoryItem('aspirantCard');
+    archiveItem('aspirantCard');
+    addInventoryItem('metalDetector');
+    addInventoryItem('visualHygieneDoc');
+    addInventoryItem('timeControlDoc');
+    syncMicrochipsFromGameState();
+    unlockBatterySystem(true);
+}
+
+function resolveTelerinPosition() {
+    const live = getTelerinNPC();
+    if (live && live.position) {
+        return { x: live.position.x, z: live.position.z };
+    }
+    return getEntityTransform('npcs', 'Telerín', { x: -4, z: 2 });
+}
+
+function resolveChestFrontTeleport() {
+    const entries = getActiveWorldMeshes();
+    const chest = entries.find((e) => {
+        const id = e?.id || '';
+        const sourceId = e?.data?.sourceId || '';
+        const name = (e?.data?.name || '').toLowerCase();
+        return (
+            id === 'world_obj_1796279290682_1m7dj' ||
+            sourceId === 'item_1795556107677' ||
+            name.includes('baul') ||
+            name.includes('baúl')
+        );
+    });
+    const cx = chest?.mesh?.position?.x ?? -133.96;
+    const cz = chest?.mesh?.position?.z ?? -222.27;
+    const rotY = chest?.mesh?.rotation?.y ?? 1.3962634;
+    // Situar al jugador 2.1m delante del frente (+Z local) del baúl
+    return {
+        x: cx + Math.sin(rotY) * 2.1,
+        z: cz + Math.cos(rotY) * 2.1
+    };
+}
 
 function clearInventoryAll() {
     const items = getInventoryItems();

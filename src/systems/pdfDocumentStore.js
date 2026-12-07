@@ -46,6 +46,22 @@ export function isPdfSource(urlOrName) {
     return /\.pdf(\?.*|#.*)?$/i.test(urlOrName) || urlOrName.startsWith('data:application/pdf');
 }
 
+export function isImageDocSource(urlOrName) {
+    if (!urlOrName || typeof urlOrName !== 'string') return false;
+    return /\.(jpe?g|png|webp)(\?.*|#.*)?$/i.test(urlOrName) || /^data:image\/(jpeg|jpg|png|webp)/i.test(urlOrName);
+}
+
+export function inferDocMimeType(filenameOrDataUri) {
+    const str = String(filenameOrDataUri || '');
+    const dataMatch = str.match(/^data:([^;]+);base64,/i);
+    if (dataMatch) return dataMatch[1].toLowerCase();
+    const clean = str.split('#')[0].split('?')[0].toLowerCase();
+    if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
+    if (clean.endsWith('.png')) return 'image/png';
+    if (clean.endsWith('.webp')) return 'image/webp';
+    return 'application/pdf';
+}
+
 export function base64ToUint8Array(base64OrDataUri) {
     const clean = String(base64OrDataUri || '').replace(/^data:.*?;base64,/i, '').trim();
     const binary = atob(clean);
@@ -57,9 +73,16 @@ export function base64ToUint8Array(base64OrDataUri) {
     return bytes;
 }
 
-export function base64ToPdfBlob(base64OrDataUri) {
+export function base64ToFileBlob(base64OrDataUri, filename = '') {
     const bytes = base64ToUint8Array(base64OrDataUri);
-    return new Blob([bytes], { type: 'application/pdf' });
+    const mime = inferDocMimeType(
+        String(base64OrDataUri || '').startsWith('data:') ? base64OrDataUri : filename
+    );
+    return new Blob([bytes], { type: mime });
+}
+
+export function base64ToPdfBlob(base64OrDataUri, filename = '') {
+    return base64ToFileBlob(base64OrDataUri, filename);
 }
 
 function openDatabase() {
@@ -178,9 +201,10 @@ export async function saveLocalPdfOverride({
 
     const cleanName = extractFilename(filename) || filename;
     const key = cleanName.toLowerCase();
+    const fallbackMime = inferDocMimeType(cleanName);
     const normalizedDataUri = String(base64Data).startsWith('data:')
         ? String(base64Data)
-        : `data:application/pdf;base64,${String(base64Data).replace(/^data:.*?;base64,/i, '')}`;
+        : `data:${fallbackMime};base64,${String(base64Data).replace(/^data:.*?;base64,/i, '')}`;
 
     const record = {
         key,
@@ -350,8 +374,11 @@ export function getPdfCatalogSlots() {
     const slots = [];
     Object.entries(registryCatalog || {}).forEach(([catalogId, entry]) => {
         if (!entry || entry.type !== 'document' || catalogId === 'aspirantCard') return;
-        const looksLikePdf = isPdfSource(entry.documentImage) || /\.pdf$/i.test(String(entry.downloadFilename || ''));
-        if (!looksLikePdf) return;
+        const looksLikeManagedDoc =
+            isPdfSource(entry.documentImage) ||
+            isImageDocSource(entry.documentImage) ||
+            /\.(pdf|jpe?g|png|webp)$/i.test(String(entry.downloadFilename || ''));
+        if (!looksLikeManagedDoc) return;
         slots.push({
             catalogId,
             title: entry.title || catalogId,
@@ -493,10 +520,14 @@ export async function resolveDocumentAsset({ catalogId = '', defaultSrc = '', do
         : srcStr;
     const effectiveDefault = srcStr || slotDefaultSrc;
 
-    if (!isPdfSource(effectiveDefault) && !(catalogId && getPdfCatalogSlots().some((s) => s.catalogId === catalogId))) {
+    const isDocsFolderAsset = /(?:^|\/)assets\/docs\//i.test(effectiveDefault);
+    const isManagedSlot = Boolean(catalogId && getPdfCatalogSlots().some((s) => s.catalogId === catalogId));
+
+    if (!isPdfSource(effectiveDefault) && !isImageDocSource(effectiveDefault) && !isDocsFolderAsset && !isManagedSlot) {
         const versionedStatic = resolveVersionedAssetUrl(effectiveDefault);
         return {
             isPdf: false,
+            isImage: false,
             url: versionedStatic || effectiveDefault,
             filename: extractFilename(effectiveDefault),
             downloadFilename: downloadFilename || extractFilename(effectiveDefault) || 'documento',
@@ -506,6 +537,8 @@ export async function resolveDocumentAsset({ catalogId = '', defaultSrc = '', do
 
     const boundFilename = catalogId ? resolveFilenameForCatalogId(catalogId) : '';
     const targetFilename = boundFilename || extractFilename(effectiveDefault);
+    const targetIsPdf = isPdfSource(targetFilename || effectiveDefault);
+    const targetIsImage = !targetIsPdf && isImageDocSource(targetFilename || effectiveDefault);
 
     const localRec = getLocalPdfRecord(targetFilename);
     const manifestEntry = serverManifest[targetFilename] || null;
@@ -516,13 +549,16 @@ export async function resolveDocumentAsset({ catalogId = '', defaultSrc = '', do
 
     const hashOrTs = manifestEntry?.sha256 || repoHashInfo?.hash || Math.max(localTs, serverTs, 1);
     const cleanUrl = targetFilename
-        ? resolveVersionedAssetUrl(`assets/docs/${targetFilename}`, hashOrTs)
+        ? (isDocsFolderAsset || isManagedSlot || targetIsPdf || targetIsImage
+            ? resolveVersionedAssetUrl(`assets/docs/${targetFilename}`, hashOrTs)
+            : resolveVersionedAssetUrl(effectiveDefault, hashOrTs))
         : effectiveDefault;
 
-    const finalDownloadName = downloadFilename || targetFilename || 'documento.pdf';
+    const finalDownloadName = downloadFilename || targetFilename || (targetIsImage ? 'documento.jpg' : 'documento.pdf');
 
     return {
-        isPdf: true,
+        isPdf: targetIsPdf,
+        isImage: targetIsImage,
         filename: targetFilename,
         url: cleanUrl,
         localBase64: useLocalBytes ? localRec.base64Data : null,
@@ -540,7 +576,26 @@ export async function triggerResolvedDocumentDownload({ catalogId = '', defaultS
     const resolved = await resolveDocumentAsset({ catalogId, defaultSrc, downloadFilename });
     const finalName = resolved.downloadFilename || resolved.filename || 'documento.pdf';
 
-    if (!resolved.isPdf) {
+    if (!resolved.isPdf && !resolved.localBase64) {
+        try {
+            const res = await fetch(resolved.url, { cache: 'no-cache' });
+            if (res.ok) {
+                const blob = await res.blob();
+                if (blob && blob.size > 0) {
+                    const blobUrl = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = blobUrl;
+                    link.download = finalName;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+                    return;
+                }
+            }
+        } catch {
+            // Fallback directo al enlace
+        }
         const link = document.createElement('a');
         link.href = resolved.url;
         link.download = finalName;
@@ -553,7 +608,7 @@ export async function triggerResolvedDocumentDownload({ catalogId = '', defaultS
     let blob = null;
 
     if (resolved.localBase64) {
-        blob = base64ToPdfBlob(resolved.localBase64);
+        blob = base64ToFileBlob(resolved.localBase64, finalName);
     } else {
         try {
             const res = await fetch(resolved.url, { cache: 'no-cache' });
@@ -561,7 +616,7 @@ export async function triggerResolvedDocumentDownload({ catalogId = '', defaultS
             if (res.ok && !ctype.includes('text/html')) {
                 const buf = await res.arrayBuffer();
                 if (buf && buf.byteLength > 0) {
-                    blob = new Blob([buf], { type: 'application/pdf' });
+                    blob = new Blob([buf], { type: inferDocMimeType(finalName) });
                 }
             }
         } catch {

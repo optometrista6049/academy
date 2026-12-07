@@ -261,7 +261,7 @@ export async function fetchGitHubRepoState({ ownerRepo, branch = '', token = '' 
     (treeData?.tree || []).forEach((item) => {
         if (!item || item.type !== 'blob' || !item.path) return;
         remoteTreeMap.set(item.path, { sha: item.sha, size: Number(item.size || 0) });
-        if (/^public\/assets\/docs\/[^/]+\.pdf$/i.test(item.path)) {
+        if (/^public\/assets\/docs\/[^/]+\.(pdf|jpe?g|png|webp)$/i.test(item.path)) {
             remoteDocsPdfs.push(item.path.split('/').pop());
         }
     });
@@ -299,9 +299,23 @@ async function fetchLocalAssetBytes(localPath, hashHint = '') {
     return bytes;
 }
 
-function looksLikePdfBytes(uint8) {
-    if (!uint8 || uint8.byteLength < 5) return false;
-    return uint8[0] === 0x25 && uint8[1] === 0x50 && uint8[2] === 0x44 && uint8[3] === 0x46 && uint8[4] === 0x2d; // %PDF-
+function looksLikeValidDocBytes(uint8, filename = '') {
+    if (!uint8 || uint8.byteLength < 4) return false;
+    const lower = String(filename || '').toLowerCase();
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+        return uint8[0] === 0xff && uint8[1] === 0xd8 && uint8[2] === 0xff;
+    }
+    if (lower.endsWith('.png')) {
+        return uint8.byteLength >= 8 && uint8[0] === 0x89 && uint8[1] === 0x50 && uint8[2] === 0x4e && uint8[3] === 0x47;
+    }
+    if (lower.endsWith('.webp')) {
+        return (
+            uint8.byteLength >= 12 &&
+            uint8[0] === 0x52 && uint8[1] === 0x49 && uint8[2] === 0x46 && uint8[3] === 0x46 &&
+            uint8[8] === 0x57 && uint8[9] === 0x45 && uint8[10] === 0x42 && uint8[11] === 0x50
+        );
+    }
+    return uint8.byteLength >= 5 && uint8[0] === 0x25 && uint8[1] === 0x50 && uint8[2] === 0x44 && uint8[3] === 0x46 && uint8[4] === 0x2d; // %PDF-
 }
 
 export async function collectLocalAssetsForGitHub({
@@ -414,8 +428,8 @@ export async function collectLocalAssetsForGitHub({
             } else {
                 bytes = await fetchLocalAssetBytes(doc.assetPath || `assets/docs/${doc.filename}`, doc.hash || doc.updatedAt || Date.now());
             }
-            if (!looksLikePdfBytes(bytes)) {
-                throw new Error('Binario sin cabecera %PDF- válida (posible 404 local)');
+            if (!looksLikeValidDocBytes(bytes, doc.filename)) {
+                throw new Error('Binario de documento o imagen no válido (posible 404 local)');
             }
             totalChecked++;
             const gitSha = await computeGitBlobSha1(bytes);
@@ -440,7 +454,7 @@ export async function collectLocalAssetsForGitHub({
 
     // Detectar PDFs huérfanos en GitHub que ya fueron borrados localmente (ej: antiguo higiene_visual.pdf)
     remoteTreeMap.forEach((entry, repoPath) => {
-        if (/^public\/assets\/docs\/[^/]+\.pdf$/i.test(repoPath)) {
+        if (/^public\/assets\/docs\/[^/]+\.(pdf|jpe?g|png|webp)$/i.test(repoPath)) {
             const fname = repoPath.split('/').pop();
             if (fname && !localPdfLowerSet.has(fname.toLowerCase())) {
                 toDelete.push({

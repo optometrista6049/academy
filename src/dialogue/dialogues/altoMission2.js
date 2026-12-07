@@ -47,9 +47,27 @@ export const altoMission2TurnInDialogue = {
 
         'Estos microchips eran indispensables para activar tu Sistema de Control de Tiempo de Juego. A partir de este momento, queda integrado de forma automática entre los sistemas propios de tu interfaz de Aspirante, tal y como ocurrió con el Registro.',
 
-        'Para que conozcas a fondo cómo cuidarte mientras juegas y aprendes con nosotros, te acabo de enviar dos documentos a tu Registro: uno sobre higiene visual y buenas costumbres posturales, y otro con el resumen explicativo de tu nuevo sistema de control de tiempo.',
+        'Para que conozcas a fondo cómo cuidar tu salud visual mientras juegas y aprendes con nosotros, te acabo de enviar dos documentos a tu Registro: uno sobre higiene visual y buenas costumbres posturales, y otro con el resumen explicativo de tu nuevo sistema de control de tiempo.',
 
-        'Puedes consultarlos o archivarlos cuando quieras en la sección de Registro. Tu registro de entrada ha quedado completado con éxito. ¡Sigue explorando la Academia a tu ritmo!'
+        'Puedes consultarlos o archivarlos cuando quieras en la sección de Registro. Tu registro de entrada ha quedado completado con éxito.',
+
+        'Y si quieres seguir colaborando, puedes buscar a Telerín: según sales de la valla, toma el primer puente a la izquierda y sigue caminando recto hasta encontrar una cabaña con techo rojo.'
+
+    ]
+
+};
+
+export const altoGoToTelerinDialogue = {
+
+    speaker: 'Señor Alto',
+
+    portrait: './assets/ui/portraits/alto.png',
+
+    pages: [
+
+        'Recuerda que para encontrar a Telerín solo tienes que salir por la valla, tomar el primer puente a la izquierda y seguir caminando recto.',
+
+        'La verás allí mismo, en la cabaña con el techo rojo. ¡Que vaya muy bien!'
 
     ]
 

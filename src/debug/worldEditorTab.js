@@ -8,9 +8,12 @@
    - Exportación e importación de mapas (JSON)
    ====================================================== */
 
-import { enterGodMode } from './godModeController.js';
+import { enterGodMode, markWorldChangesSynced } from './godModeController.js';
 import {
     getSavedWorldObjects,
+    getActiveWorldObjectsSnapshot,
+    isWorldObjectsLoaded,
+    commitStagedWorldObjects,
     removePlacedObjectFromWorld,
     clearAllPlacedWorldObjects,
     getUploadedModelsCatalog,
@@ -24,6 +27,7 @@ import {
     restoreSceneVersion,
     deleteSceneVersion
 } from '../systems/worldObjectsManager.js';
+import { commitStagedWorldLayout } from '../systems/worldLayoutSystem.js';
 import { runtimeState } from '../state/runtimeState.js';
 import { showDevToast, closeDevPanel } from './devPanel.js';
 import { showDevModalDialog } from './devModalDialog.js';
@@ -31,7 +35,7 @@ import { bakeCurrentWorldToCode } from '../systems/bakeSystem.js';
 import { getHeightAt } from '../terrain/terrainHeight.js';
 
 export function renderWorldEditorTab(container) {
-    const placedObjects = getSavedWorldObjects();
+    const placedObjects = isWorldObjectsLoaded() ? getActiveWorldObjectsSnapshot() : getSavedWorldObjects();
     const uploadedModels = getUploadedModelsCatalog();
     const versions = getSceneVersions();
     const playerPos = runtimeState.player ? runtimeState.player.position : { x: 0, y: 0, z: 0 };
@@ -284,14 +288,18 @@ function setupWorldEditorEvents(container) {
             showDevToast('⏳ Fijando escenario actual en los archivos de código fuente (.js)...', 2500);
 
             try {
+                commitStagedWorldLayout({ skipServerSync: true });
+                commitStagedWorldObjects({ skipServerSync: true });
+
                 const res = await bakeCurrentWorldToCode();
                 if (res.success) {
-                    showDevToast(`✅ ¡Escenario fijado en el código fuente! (${res.npcsCount || 4} NPCs, ${res.objectsCount || 0} objetos). Ya puedes sincronizar con GitHub.`, 5000);
+                    markWorldChangesSynced();
+                    showDevToast(`✅ ¡Horneado en disco y código! (${res.npcsCount ?? 4} NPCs, ${res.objectsCount ?? 0} objetos, ${res.customItemsCount ?? 0} ítems 3D). Ya puedes sincronizar con GitHub.`, 5500);
                 } else {
-                    showDevToast(`⚠️ Error al fijar en código: ${res.error || res.message}`, 4000);
+                    showDevToast(`⚠️ Error al fijar en código: ${res.error || res.message}`, 5500);
                 }
             } catch (err) {
-                showDevToast(`⚠️ Error: ${err.message}`, 4000);
+                showDevToast(`⚠️ Error: ${err.message}`, 4500);
             } finally {
                 bakeBtn.disabled = false;
                 bakeBtn.textContent = '💾 Fijar Todo en Código (Git)';

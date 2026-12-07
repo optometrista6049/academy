@@ -64,8 +64,69 @@ import {
 }
 from '../entities/objects/muebleObject.js';
 
+import {
+    getActiveWorldMeshes
+} from '../systems/worldObjectsManager.js';
+
+import {
+    startColorChestPuzzle,
+    isColorChestPuzzleActive
+} from '../cinematics/colorChestPuzzle.js';
+
 let interactionTarget = null;
+let nearbyChestEntry = null;
 let itemBannerTimer = null;
+
+function findNearbyPlacedObject(playerPos, matcherFn, maxHorizontalDist = 3.0, maxVerticalDist = 4.0) {
+    const entries = getActiveWorldMeshes();
+    if (!Array.isArray(entries) || entries.length === 0) return null;
+
+    let bestEntry = null;
+    let bestDist = Infinity;
+
+    for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        const mesh = entry?.mesh;
+        if (!mesh || mesh.visible === false || mesh.userData?.hiddenByLayout) continue;
+        if (!matcherFn(entry)) continue;
+
+        const dx = playerPos.x - mesh.position.x;
+        const dz = playerPos.z - mesh.position.z;
+        const dy = Math.abs(playerPos.y - mesh.position.y);
+        const xzDist = Math.hypot(dx, dz);
+
+        if (xzDist <= maxHorizontalDist && dy <= maxVerticalDist && xzDist < bestDist) {
+            bestDist = xzDist;
+            bestEntry = entry;
+        }
+    }
+
+    return bestEntry;
+}
+
+function isColorChestEntry(entry) {
+    const id = entry?.id || '';
+    const sourceId = entry?.data?.sourceId || '';
+    const name = (entry?.data?.name || '').toLowerCase();
+    return (
+        id === 'world_obj_1796279290682_1m7dj' ||
+        sourceId === 'item_1795556107677' ||
+        name.includes('baul') ||
+        name.includes('baúl')
+    );
+}
+
+function isNoticeBoardEntry(entry) {
+    const id = entry?.id || '';
+    const sourceId = entry?.data?.sourceId || '';
+    const name = (entry?.data?.name || '').toLowerCase();
+    return (
+        id === 'world_obj_1796279434211_n7don' ||
+        sourceId === 'item_1796107943785' ||
+        name.includes('tablon') ||
+        name.includes('tablón')
+    );
+}
 
 import { dialogueState }
 from '../dialogue/dialogueState.js';
@@ -83,8 +144,14 @@ import {
 import {
     altoMission2IntroDialogue,
     altoMission2WaitingDialogue,
-    altoMission2TurnInDialogue
+    altoMission2TurnInDialogue,
+    altoGoToTelerinDialogue
 } from '../dialogue/dialogues/altoMission2.js';
+
+import {
+    telerinMission3IntroDialogue,
+    telerinMission3WaitingDialogue
+} from '../dialogue/dialogues/telerinMission3.js';
 
 import { getNextNeutralDialogue }
 from '../dialogue/neutralDialogues.js';
@@ -116,7 +183,7 @@ import {
 import { updateDiaryContent }
 from '../ui/registry/modules/diaryModule.js';
 
-import { mission001, mission002 }
+import { mission001, mission002, mission003 }
 from '../systems/missions/missionData.js';
 
 import {
@@ -206,6 +273,7 @@ export function updateInteractionSystem(){
 	if(
         dialogueState.active ||
         isMuebleCinematicActive() ||
+        isColorChestPuzzleActive() ||
         isInputLocked()
     ){
 
@@ -227,6 +295,7 @@ export function updateInteractionSystem(){
     }
 
     interactionTarget = null;
+    nearbyChestEntry = null;
 
     const panda =
         getPandaNPC();
@@ -402,6 +471,57 @@ export function updateInteractionSystem(){
     }
 
     // ==========================
+    // BAÚL ANIMADO (MISIÓN 3)
+    // ==========================
+
+    const nearbyChest = findNearbyPlacedObject(player.position, isColorChestEntry, 2.8, 3.0);
+
+    if (nearbyChest) {
+
+        interactionTarget = 'colorChest';
+        nearbyChestEntry = nearbyChest;
+
+        const chestUnlocked = Boolean(
+            gameState.flags?.openedColorChest ||
+            isObjectiveCompleted('openColorChest')
+        );
+        const chestLockActive = !chestUnlocked && Boolean(
+            gameState.flags?.talkedToTelerinForM3 ||
+            gameState.quests?.mission_003 === 'active' ||
+            gameState.quests?.mission_003 === 'completed'
+        );
+
+        showInteraction(
+            chestLockActive ? 'Examinar cerradura' : 'Examinar',
+            'object'
+        );
+
+        return;
+
+    }
+
+
+    // ==========================
+    // TABLÓN DE ANUNCIOS
+    // ==========================
+
+    const nearbyBoard = findNearbyPlacedObject(player.position, isNoticeBoardEntry, 3.2, 4.5);
+
+    if (nearbyBoard) {
+
+        interactionTarget = 'noticeBoard';
+
+        showInteraction(
+            gameState.flags?.telerinBoardUnlocked ? 'Consultar tablón' : 'Examinar',
+            'object'
+        );
+
+        return;
+
+    }
+
+
+    // ==========================
     // MICROCHIP (DETECTOR EQUIPADO)
     // ==========================
 
@@ -436,6 +556,7 @@ export function tryInteraction(){
 
     dialogueState.active ||
     isMuebleCinematicActive() ||
+    isColorChestPuzzleActive() ||
     isInputLocked()
 
 ){
@@ -668,6 +789,13 @@ export function tryInteraction(){
                         }
                     });
                 }
+            } else if (
+                gameState.flags?.deliveredMicrochips &&
+                !gameState.flags?.talkedToTelerinForM3 &&
+                gameState.quests?.mission_003 !== 'active' &&
+                gameState.quests?.mission_003 !== 'completed'
+            ) {
+                startDialogue(altoGoToTelerinDialogue);
             } else {
                 const next = getNextNeutralDialogue('alto');
                 if (next) {
@@ -682,6 +810,38 @@ export function tryInteraction(){
 
             if (!gameState.flags.metPanda) {
                 startDialogue(telerinBusyDialogue);
+            } else if (
+                gameState.flags?.deliveredMicrochips &&
+                !gameState.flags?.talkedToTelerinForM3 &&
+                gameState.quests?.mission_003 !== 'active' &&
+                gameState.quests?.mission_003 !== 'completed'
+            ) {
+                gameState.flags.talkedToTelerinForM3 = true;
+                gameState.quests.mission_003 = 'active';
+                startMissionFromData(mission003);
+                updateDiaryContent();
+                saveGame();
+
+                startDialogue({
+                    ...telerinMission3IntroDialogue,
+                    onComplete() {
+                        updateDiaryContent();
+                        saveGame();
+                    }
+                });
+            } else if (gameState.quests?.mission_003 === 'active') {
+                if (gameState.flags?.openedColorChest || hasInventoryItem('humanEyeSchemeDoc')) {
+                    startDialogue({
+                        speaker: 'Telerín',
+                        portrait: './assets/ui/portraits/telerin.png',
+                        pages: [
+                            '¡Qué rapidez! Veo que ya has logrado abrir el baúl y llevas el documento «Comprensión del ojo miope» en tu Inventario.',
+                            'Dame un momento para organizar el tablón de anuncios y enseguida hacemos la entrega oficial.'
+                        ]
+                    });
+                } else {
+                    startDialogue(telerinMission3WaitingDialogue);
+                }
             } else {
                 const next = getNextNeutralDialogue('telerin');
                 if (next) {
@@ -747,6 +907,79 @@ export function tryInteraction(){
 
                     ]
 
+                });
+
+            }
+
+            break;
+
+
+        case 'colorChest': {
+
+            const chestUnlocked = Boolean(
+                gameState.flags?.openedColorChest ||
+                isObjectiveCompleted('openColorChest')
+            );
+            const chestLockActive = Boolean(
+                gameState.flags?.talkedToTelerinForM3 ||
+                gameState.quests?.mission_003 === 'active' ||
+                gameState.quests?.mission_003 === 'completed'
+            );
+
+            if (chestUnlocked) {
+
+                startDialogue({
+                    speaker: 'Baúl de madera',
+                    portrait: null,
+                    pages: [
+                        'El baúl ya está abierto y el mecanismo de temperaturas de color desbloqueado.',
+                        'Ya has recogido el documento de su interior.'
+                    ]
+                });
+
+            } else if (chestLockActive) {
+
+                hideInteraction();
+                startColorChestPuzzle(nearbyChestEntry);
+
+            } else {
+
+                startDialogue({
+                    speaker: 'Baúl de madera',
+                    portrait: null,
+                    pages: [
+                        'Un robusto baúl de madera reforzado con herrajes metálicos.',
+                        'Tiene una extraña cerradura sin ojo de llave tradicional, pero ahora mismo no sabes cómo funciona ni tienes motivo para abrirlo.'
+                    ]
+                });
+
+            }
+
+            break;
+        }
+
+
+        case 'noticeBoard':
+
+            if (gameState.flags?.telerinBoardUnlocked) {
+
+                startDialogue({
+                    speaker: 'Tablón de anuncios',
+                    portrait: null,
+                    pages: [
+                        'Aquí se abrirá el visor con los documentos que Telerín ha colgado en el tablón.'
+                    ]
+                });
+
+            } else {
+
+                startDialogue({
+                    speaker: 'Tablón de anuncios',
+                    portrait: null,
+                    pages: [
+                        'Un tablón de anuncios de corcho en mitad del campo.',
+                        'Tiene algunas notas antiguas sujetas con chinchetas, pero por ahora no hay ningún aviso dirigido a ti.'
+                    ]
                 });
 
             }

@@ -217,6 +217,32 @@ export const registryCatalog = {
 
         canArchive: true
 
+    },
+
+    humanEyeSchemeDoc: {
+
+        id: "humanEyeSchemeDoc",
+
+        type: "document",
+
+        title: "Comprensión del ojo miope",
+
+        description:
+            "Lámina óptica sobre el trazado de rayos y la formación del enfoque en el ojo emétrope frente al ojo miope, recuperada del baúl junto a la cabaña de Telerín.",
+
+        thumbnail:
+            "assets/docs/miopia.jpg",
+
+        documentImage:
+            "assets/docs/miopia.jpg",
+
+        downloadFilename:
+            "Comprension_Ojo_Miope_Monteserin.jpg",
+
+        canOpen: true,
+
+        canArchive: true
+
     }
 
 };

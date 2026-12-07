@@ -138,6 +138,13 @@ export function restoreInventoryFromGameState(){
         });
     }
 
+    if (gameState.flags?.openedColorChest && !gameState.flags?.deliveredTelerinChestDoc) {
+        const eyeSchemeItem = registryCatalog['humanEyeSchemeDoc'];
+        if (eyeSchemeItem && !inventoryObjects.some(it => it.id === eyeSchemeItem.id)) {
+            inventoryObjects.push(eyeSchemeItem);
+        }
+    }
+
     ensureInventoryStructures();
     gameState.inventory = inventoryObjects.map(item => item.id);
 

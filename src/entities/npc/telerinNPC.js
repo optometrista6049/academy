@@ -119,13 +119,20 @@ export function loadTelerinNPC(){
 
             gltf.animations.forEach((clip)=>{
 
+                const isPanLoop = clip.name.toLowerCase().includes('pan_loop');
+                const finalClip = isPanLoop ? tunePanLoopHorizontalHigh(clip, TelerinNPC, mixer) : clip;
+
                 actions[clip.name] =
 
-                    mixer.clipAction(clip);
+                    mixer.clipAction(finalClip);
 
             });
 
-            playAnimationByKeyword('idle');
+            if (!findAnimation('pan_loop')) {
+                playAnimationByKeyword('idle');
+            } else {
+                playAnimationByKeyword('pan_loop');
+            }
 
         }
 
@@ -133,9 +140,107 @@ export function loadTelerinNPC(){
 
 }
 
+function findBoneByCanonical(root, canonicalLower) {
+    if (!root) return null;
+    let found = null;
+    root.traverse((obj) => {
+        if (found) return;
+        const clean = String(obj.name || '').toLowerCase().replace(/[._\s]/g, '');
+        if (clean === canonicalLower) {
+            found = obj;
+        }
+    });
+    return found;
+}
+
+/**
+ * Ajusta el clip Pan_Loop para que el brazo izquierdo de Telerín no baje:
+ * mantiene la altura máxima de la animación y realiza un barrido horizontal
+ * suave sobre los papeles de la mesa.
+ */
+function tunePanLoopHorizontalHigh(clip, modelRoot, animMixer) {
+    const tunedClip = clip.clone();
+    const matchTrack = (targetCanonical) => tunedClip.tracks.find((tr) => {
+        const parts = String(tr.name || '').split('.');
+        const prop = (parts.pop() || '').toLowerCase();
+        const bone = parts.join('.').toLowerCase().replace(/[._\s]/g, '');
+        return prop === 'quaternion' && bone === targetCanonical;
+    });
+
+    const upperTrack = matchTrack('upperarml');
+    const lowerTrack = matchTrack('lowerarml');
+    const shoulderTrack = matchTrack('shoulderl');
+    if (!upperTrack || !upperTrack.times || upperTrack.times.length < 2) {
+        return tunedClip;
+    }
+
+    // En Pan_Loop la parte más elevada del brazo está en ~75% del ciclo
+    const frameCount = upperTrack.times.length;
+    const peakIdx = Math.min(frameCount - 1, Math.round((frameCount - 1) * 0.75));
+    const tPeak = upperTrack.times[peakIdx];
+
+    // Muestrear la orientación real de Shoulder.L en espacio local del modelo en tPeak
+    const shoulderBone = findBoneByCanonical(modelRoot, 'shoulderl');
+    const upperBone = findBoneByCanonical(modelRoot, 'upperarml');
+    const parentWorldQuat = new THREE.Quaternion();
+    const peakUpperQuat = new THREE.Quaternion().fromArray(upperTrack.values, peakIdx * 4);
+
+    if (shoulderBone && upperBone && upperBone.parent) {
+        const tempAction = animMixer.clipAction(tunedClip);
+        const savedModelQuat = modelRoot.quaternion.clone();
+        modelRoot.quaternion.identity();
+        tempAction.reset();
+        tempAction.setLoop(THREE.LoopRepeat);
+        tempAction.play();
+        animMixer.setTime(tPeak);
+        modelRoot.updateMatrixWorld(true);
+        upperBone.parent.getWorldQuaternion(parentWorldQuat);
+        tempAction.stop();
+        animMixer.setTime(0);
+        modelRoot.quaternion.copy(savedModelQuat);
+        modelRoot.updateMatrixWorld(true);
+    }
+
+    const invParentQuat = parentWorldQuat.clone().invert();
+    const upAxis = new THREE.Vector3(0, 1, 0);
+    const worldYawQuat = new THREE.Quaternion();
+    const frameQuat = new THREE.Quaternion();
+
+    // Fijar hombro y antebrazo izquierdo en la postura alta para evitar cualquier caída vertical
+    [shoulderTrack, lowerTrack].forEach((tr) => {
+        if (!tr || !tr.times || tr.times.length === 0) return;
+        const pIdx = Math.min(tr.times.length - 1, Math.round((tr.times.length - 1) * 0.75));
+        const qPeak = new THREE.Quaternion().fromArray(tr.values, pIdx * 4);
+        for (let i = 0; i < tr.times.length; i++) {
+            qPeak.toArray(tr.values, i * 4);
+        }
+    });
+
+    // Barrido horizontal puro alrededor del eje vertical Y a la altura máxima
+    const dur = Math.max(0.001, tunedClip.duration || upperTrack.times[frameCount - 1] || 0.67);
+    for (let i = 0; i < frameCount; i++) {
+        const u = upperTrack.times[i] / dur;
+        const angleRad = (-8 + 12 * Math.sin(u * Math.PI * 2)) * (Math.PI / 180);
+        worldYawQuat.setFromAxisAngle(upAxis, angleRad);
+        frameQuat
+            .copy(invParentQuat)
+            .multiply(worldYawQuat)
+            .multiply(parentWorldQuat)
+            .multiply(peakUpperQuat);
+        frameQuat.toArray(upperTrack.values, i * 4);
+    }
+
+    return tunedClip;
+}
+
 function findAnimation(keyword){
 
     keyword = keyword.toLowerCase();
+
+    if (keyword === 'pan' || keyword === 'pan_loop') {
+        const loopMatch = Object.keys(actions).find(n => n.toLowerCase().includes('pan_loop'));
+        if (loopMatch) return actions[loopMatch];
+    }
 
     for(const name in actions){
 
@@ -173,6 +278,8 @@ export function playAnimationByKeyword(keyword){
     currentAction.reset();
 
     currentAction.fadeIn(0.3);
+
+    currentAction.timeScale = String(keyword || '').toLowerCase().includes('pan') ? 0.58 : 1;
 
     currentAction.setLoop(
         THREE.LoopRepeat

@@ -150,6 +150,53 @@ function getMissionsList() {
         });
     }
 
+    const hasMission3Started = Boolean(
+        gameState.quests?.mission_003 === "active" ||
+        gameState.quests?.mission_003 === "completed" ||
+        gameState.flags?.talkedToTelerinForM3
+    );
+
+    if (hasMission3Started) {
+        const hasEyeScheme = hasInventoryItem("humanEyeSchemeDoc");
+        const deliveredDoc = Boolean(
+            gameState.flags?.deliveredTelerinChestDoc ||
+            gameState.quests?.mission_003 === "completed"
+        );
+        const openedChest = Boolean(gameState.flags?.openedColorChest) || hasEyeScheme || deliveredDoc;
+
+        const m3Objectives = [
+            {
+                title: "Abrir el baúl de madera",
+                desc: openedChest
+                    ? "Has resuelto la cerradura de temperaturas de color y recogido «Comprensión del ojo miope»."
+                    : "Encuentra el baúl de madera cerca de la cabaña de Telerín, resuelve su cerradura de temperaturas de color y recoge el documento.",
+                status: openedChest ? "completed" : "active",
+                icon: openedChest ? "✅" : "⏳"
+            }
+        ];
+
+        if (openedChest) {
+            m3Objectives.push({
+                title: "Entregar «Comprensión del ojo miope» a Telerín",
+                desc: deliveredDoc
+                    ? "Has entregado «Comprensión del ojo miope» a Telerín."
+                    : "Vuelve a hablar con Telerín para entregarle «Comprensión del ojo miope» que tienes en tu Inventario.",
+                status: deliveredDoc ? "completed" : "active",
+                icon: deliveredDoc ? "✅" : "⏳"
+            });
+        }
+
+        missionsList.push({
+            id: "mission_003",
+            title: "Misión 3: El Baúl de Telerín",
+            status: deliveredDoc ? "completed" : "active",
+            statusLabel: deliveredDoc ? "COMPLETADA" : "EN CURSO",
+            description:
+                "Ayuda a Telerín recuperando el documento guardado en el baúl de madera resolviendo su cerradura de temperaturas de color.",
+            objectives: m3Objectives
+        });
+    }
+
     return missionsList;
 }
 

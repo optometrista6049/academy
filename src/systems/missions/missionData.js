@@ -53,6 +53,28 @@ export const mission002 = {
 
 
 // ======================================================
+// MISIÓN 003
+// El baúl de las temperaturas de color
+// ======================================================
+
+export const mission003 = {
+
+    id: 'mission003',
+
+    title: 'Misión 3: El Baúl de Telerín',
+
+    objectives: {
+
+        openColorChest: false,
+
+        deliverDocToTelerin: false
+
+    }
+
+};
+
+
+// ======================================================
 // CATÁLOGO DE MISIONES
 // ======================================================
 
@@ -60,6 +82,8 @@ export const missions = {
 
     mission001,
 
-    mission002
+    mission002,
+
+    mission003
 
 };

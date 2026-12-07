@@ -10,6 +10,7 @@ import { rebuildSpatialGrid } from './chunkSystem.js';
 import { getMuebleObject, syncMuebleDrawerTransform } from '../entities/objects/muebleObject.js';
 import { syncMicrochipsFromGameState } from './microchipHuntSystem.js';
 import { syncRegistryButtonVisibility } from '../ui/registry/registryUI.js';
+import { syncColorChestVisualState } from '../cinematics/colorChestPuzzle.js';
 
 function syncLiveSceneAfterLoad() {
     try {
@@ -34,6 +35,11 @@ function syncLiveSceneAfterLoad() {
         syncRegistryButtonVisibility();
     } catch (err) {
         console.warn('Error sincronizando visibilidad del Registro tras cargar partida:', err);
+    }
+    try {
+        syncColorChestVisualState();
+    } catch (err) {
+        console.warn('Error sincronizando baúl animado tras cargar partida:', err);
     }
 }
 
@@ -126,7 +132,21 @@ function restoreMissionStateFromSave(save) {
         Array.isArray(flags.collectedMicrochips) ? flags.collectedMicrochips.length : 0
     );
 
-    if (quests.mission_002 === 'completed' || flags.deliveredMicrochips) {
+    if (quests.mission_003 === 'completed' || flags.deliveredTelerinChestDoc) {
+        missionState.activeMissionId = 'mission003';
+        missionState.activeMissionStatus = 'completed';
+        missionState.objectives = {
+            openColorChest: true,
+            deliverDocToTelerin: true
+        };
+    } else if (quests.mission_003 === 'active' || flags.talkedToTelerinForM3 || flags.openedColorChest) {
+        missionState.activeMissionId = 'mission003';
+        missionState.activeMissionStatus = 'active';
+        missionState.objectives = {
+            openColorChest: Boolean(flags.openedColorChest),
+            deliverDocToTelerin: Boolean(flags.deliveredTelerinChestDoc)
+        };
+    } else if (quests.mission_002 === 'completed' || flags.deliveredMicrochips) {
         missionState.activeMissionId = 'mission002';
         missionState.activeMissionStatus = 'completed';
         missionState.objectives = {
@@ -296,9 +316,9 @@ const MISSION_TITLES = {
     mission_002: 'Misión 2: El Registro de Entrada',
     mission002: 'Misión 2: El Registro de Entrada',
     mission_002_complete: 'Misión 2: El Registro de Entrada',
-    mission_003: 'Misión 3: El Enigma del Santuario',
-    mission003: 'Misión 3: El Enigma del Santuario',
-    mission_003_complete: 'Misión 3: El Enigma del Santuario'
+    mission_003: 'Misión 3: El Baúl de Telerín',
+    mission003: 'Misión 3: El Baúl de Telerín',
+    mission_003_complete: 'Misión 3: El Baúl de Telerín'
 };
 
 export function resolveMissionTitle(missionId) {
@@ -336,6 +356,13 @@ export function getLatestCompletedMission(sourceQuests = {}, sourceFlags = {}) {
     if (sourceFlags && sourceFlags.deliveredMicrochips) {
         if (!completedList.some(m => m.id === 'mission_002' || m.id === 'mission002')) {
             completedList.push({ id: 'mission_002', order: 2 });
+        }
+    }
+
+    // Compatibilidad retroactiva con Misión 3 (Baúl de Telerín)
+    if (sourceFlags && sourceFlags.deliveredTelerinChestDoc) {
+        if (!completedList.some(m => m.id === 'mission_003' || m.id === 'mission003')) {
+            completedList.push({ id: 'mission_003', order: 3 });
         }
     }
 

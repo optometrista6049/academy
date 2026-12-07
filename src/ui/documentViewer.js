@@ -10,10 +10,12 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
+    initPdfDocumentStore,
     resolveDocumentAsset,
+    resolveFilenameForCatalogId,
     base64ToUint8Array,
     isPdfSource,
-    getPdfCatalogSlots
+    isImageDocSource
 } from '../systems/pdfDocumentStore.js';
 import { resolveVersionedAssetUrl } from '../systems/repoAssetResolver.js';
 
@@ -91,7 +93,9 @@ export function openDocumentViewer(docSrc, title = 'Documento', catalogId = '') 
     cleanupPdfResources();
     resetTransform(false);
 
-    const isPdf = isPdfSource(String(docSrc || '')) || getPdfCatalogSlots().some((slot) => slot.catalogId === catalogId);
+    const resolvedCatalogFilename = catalogId ? resolveFilenameForCatalogId(catalogId) : '';
+    const effectiveSourceHint = resolvedCatalogFilename || String(docSrc || '');
+    const isPdf = !isImageDocSource(effectiveSourceHint) && isPdfSource(effectiveSourceHint);
     isPdfMode = isPdf;
     pdfFitMode = 'page';
     pdfCurrentPage = 1;
@@ -144,8 +148,20 @@ export function openDocumentViewer(docSrc, title = 'Documento', catalogId = '') 
     } else {
         if (viewerPdfStage) viewerPdfStage.style.display = 'none';
         viewerImg.style.display = 'block';
-        viewerImg.src = resolveVersionedAssetUrl(docSrc) || docSrc;
         viewerImg.alt = title;
+        const fallbackImgSrc = resolveVersionedAssetUrl(docSrc) || docSrc;
+        viewerImg.src = fallbackImgSrc;
+        initPdfDocumentStore()
+            .then(() => resolveDocumentAsset({ catalogId, defaultSrc: docSrc }))
+            .then((resolved) => {
+                if (!isDocumentViewerOpen() || isPdfMode) return;
+                if (resolved?.localBase64) {
+                    viewerImg.src = resolved.localBase64;
+                } else if (resolved?.url) {
+                    viewerImg.src = resolved.url;
+                }
+            })
+            .catch(() => {});
     }
 }
 

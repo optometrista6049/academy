@@ -236,11 +236,11 @@ export function updateEntityTransform(category, entityId, transform, shouldPersi
 }
 
 /**
- * Persiste explícitamente el layout actual en memoria a LocalStorage y al servidor.
+ * Persiste explícitamente el layout actual en memoria a LocalStorage y opcionalmente al servidor.
  */
-export function commitStagedWorldLayout() {
+export function commitStagedWorldLayout(options = {}) {
     if (!currentLayout) return currentLayout;
-    return saveWorldLayout(currentLayout);
+    return saveWorldLayout(currentLayout, null, options);
 }
 
 /**
@@ -254,7 +254,7 @@ export function reloadWorldLayoutFromStorage() {
 /**
  * Guarda una versión completa del layout del mundo.
  */
-export function saveWorldLayout(newLayout, explicitUpdatedAt = null) {
+export function saveWorldLayout(newLayout, explicitUpdatedAt = null, options = {}) {
     const ts = Number(explicitUpdatedAt) || Date.now();
     currentLayout = { ...newLayout, updatedAt: ts };
     if (isLocalEditorRuntime()) {
@@ -263,10 +263,12 @@ export function saveWorldLayout(newLayout, explicitUpdatedAt = null) {
         } catch (e) {
             console.warn('[WorldLayoutSystem] Error guardando layout completo:', e);
         }
-        sendServerLayoutSync({
-            action: 'save-layout',
-            layout: currentLayout
-        });
+        if (!options?.skipServerSync) {
+            sendServerLayoutSync({
+                action: 'save-layout',
+                layout: currentLayout
+            });
+        }
     }
     return currentLayout;
 }
@@ -350,16 +352,26 @@ function normalizeEntityName(name) {
  * Envía las actualizaciones del layout al servidor en disco.
  */
 function sendServerLayoutSync(payload) {
-    if (typeof window === 'undefined' || !isLocalEditorRuntime()) return;
+    if (typeof window === 'undefined' || !isLocalEditorRuntime()) {
+        return Promise.resolve({ ok: false, skipped: true });
+    }
     try {
-        fetch('/api/world-layout', {
+        return fetch('/api/world-layout', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
-        }).catch(err => {
-            console.warn('[WorldLayoutSystem] Sincronización con servidor en segundo plano:', err);
-        });
-    } catch (_) {}
+        })
+            .then(async (res) => {
+                const data = await res.json().catch(() => ({}));
+                return { ok: Boolean(res.ok && data?.success !== false), status: res.status, ...data };
+            })
+            .catch(err => {
+                console.warn('[WorldLayoutSystem] Sincronización con servidor en segundo plano:', err);
+                return { ok: false, error: err?.message || String(err) };
+            });
+    } catch (err) {
+        return Promise.resolve({ ok: false, error: err?.message || String(err) });
+    }
 }
 
 function mergeHiddenProcedural(primary, fallback = null) {

@@ -12,5 +12,12 @@
     "title": "Sistema de Control de Tiempo",
     "catalogId": "timeControlDoc",
     "updatedAt": 1795597200000
+  },
+  "miopia.jpg": {
+    "missionId": "mission003",
+    "missionLabel": "Misión 3: El Baúl de Telerín",
+    "title": "Comprensión del ojo miope",
+    "catalogId": "humanEyeSchemeDoc",
+    "updatedAt": 1796556000000
   }
 }

@@ -7,23 +7,36 @@
    ====================================================== */
 
 import { getWorldLayout, saveWorldLayout, saveLayoutVersion } from './worldLayoutSystem.js';
-import { getSavedWorldObjects, saveWorldObjects, saveSceneVersion } from './worldObjectsManager.js';
+import {
+    getSavedWorldObjects,
+    getActiveWorldObjectsSnapshot,
+    isWorldObjectsLoaded,
+    saveWorldObjects,
+    saveSceneVersion
+} from './worldObjectsManager.js';
 import { getCustomItems } from './customItemStorage.js';
 
 /**
  * Fija el estado actual del mundo (NPCs, spawn, mobiliario, modelos GLB, Three.js y procedurales)
  * directamente en los archivos de código fuente de la aplicación.
- * SOLO registra la versión "Fijado en Código (Git)" si el servidor confirma escritura real en disco.
+ * Lee directamente los datos vivos en memoria (evita fallos silenciosos de LocalStorage)
+ * y SOLO confirma sincronización tras verificación real del conteo escrito en disco.
  *
- * @returns {Promise<{ success: boolean, message: string, npcsCount?: number, objectsCount?: number, bakedAt?: number, error?: string }>}
+ * @returns {Promise<{ success: boolean, message: string, npcsCount?: number, objectsCount?: number, customItemsCount?: number, localSaved?: boolean, bakedAt?: number, error?: string }>}
  */
-export async function bakeCurrentWorldToCode() {
+export async function bakeCurrentWorldToCode(options = {}) {
     try {
-        const layout = getWorldLayout();
-        const placedObjects = getSavedWorldObjects();
-        const customItems = getCustomItems();
+        const layout = options?.layout && typeof options.layout === 'object'
+            ? options.layout
+            : getWorldLayout();
+        const placedObjects = Array.isArray(options?.placedObjects)
+            ? options.placedObjects
+            : (isWorldObjectsLoaded() ? getActiveWorldObjectsSnapshot() : getSavedWorldObjects());
+        const customItems = Array.isArray(options?.customItems)
+            ? options.customItems
+            : getCustomItems();
 
-        // 1. Enviar petición al servidor de desarrollo para actualizar archivos .js y .json en disco
+        // 1. Enviar petición secuencial única al servidor de desarrollo para actualizar archivos .js y .json en disco
         const response = await fetch('/api/bake-world-to-code', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -52,21 +65,31 @@ export async function bakeCurrentWorldToCode() {
             throw new Error(result?.error || 'El servidor no confirmó la escritura en disco.');
         }
 
+        const bakedObjectsCount = Number(result.objectsCount);
+        if (Number.isFinite(bakedObjectsCount) && bakedObjectsCount !== placedObjects.length) {
+            throw new Error(`Discordancia al hornear: se enviaron ${placedObjects.length} objetos pero el servidor confirmó ${bakedObjectsCount}.`);
+        }
+
         const bakedAt = Number(result.bakedAt) || Date.now();
 
-        // 2. Solo tras confirmación real del servidor, sincronizar timestamps y registrar snapshot único
+        // 2. Solo tras confirmación real del servidor, sincronizar LocalStorage sin re-disparar POST redundante a disco
         if (layout && typeof layout === 'object') {
-            saveWorldLayout({ ...layout, updatedAt: bakedAt }, bakedAt);
+            saveWorldLayout({ ...layout, updatedAt: bakedAt }, bakedAt, { skipServerSync: true });
         }
-        saveWorldObjects(placedObjects, bakedAt);
+        const objSaveRes = saveWorldObjects(placedObjects, bakedAt, { skipServerSync: true });
         saveLayoutVersion('Fijado en Código (Git)');
-        saveSceneVersion('Fijado en Código (Git)');
+        const sceneVerRes = saveSceneVersion('Fijado en Código (Git)', { objects: placedObjects });
+        if (sceneVerRes?.syncPromise) {
+            await sceneVerRes.syncPromise;
+        }
 
         return {
             success: true,
             message: 'Escenario fijado exitosamente en el código fuente (.js + .json) para Git.',
-            npcsCount: result.npcsCount || Object.keys(layout?.npcs || {}).length,
-            objectsCount: result.objectsCount ?? placedObjects.length,
+            npcsCount: Number(result.npcsCount ?? Object.keys(layout?.npcs || {}).length),
+            objectsCount: Number.isFinite(bakedObjectsCount) ? bakedObjectsCount : placedObjects.length,
+            customItemsCount: Number(result.customItemsCount ?? customItems.length),
+            localSaved: objSaveRes?.localSaved ?? true,
             bundleStats: result.bundleStats || null,
             bakedAt
         };

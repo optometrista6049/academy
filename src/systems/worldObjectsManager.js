@@ -21,6 +21,7 @@ import { createIndividualRock } from '../environment/rocks.js';
 import { DEFAULT_PLACED_WORLD_OBJECTS, DEFAULT_PLACED_WORLD_OBJECTS_UPDATED_AT } from './worldObjectsDefaults.js';
 import { DEV_CONFIG, isLocalEditorRuntime } from '../config/devConfig.js';
 import { resolveVersionedAssetUrl } from './repoAssetResolver.js';
+import { syncColorChestVisualState } from '../cinematics/colorChestPuzzle.js';
 
 const STORAGE_KEY = 'monteserin_world_placed_objects_v1';
 const STORAGE_UPDATED_KEY = 'monteserin_world_placed_objects_updated_v1';
@@ -32,10 +33,44 @@ let staticOfficialWorldUpdatedAt = 0;
 
 // Mapa de instancias activas en la escena 3D viva: id -> { data, mesh }
 const activeWorldObjects = new Map();
+let hasLoadedWorldObjects = false;
 // Registro de objetos .GLB guardados cuyo binario no existe ni en servidor ni en IndexedDB
 const missingWorldObjects = new Map();
 // Registro extensible de fábricas individuales para futuros elementos procedurales instanciados
 const proceduralIndividualFactories = new Map();
+
+function stripRedundantCodeForSnapshot(list) {
+    if (!Array.isArray(list)) return [];
+    return list.map(obj => {
+        if (obj && typeof obj === 'object' && obj.source === 'custom' && obj.sourceId && obj.code) {
+            return { ...obj, code: null };
+        }
+        return obj;
+    });
+}
+
+function freeLocalStorageVersionsForQuota() {
+    try {
+        const raw = localStorage.getItem(VERSIONS_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+            // Primero compactar y conservar solo las 3 versiones más recientes en navegador (el historial completo sigue en disco)
+            const compacted = parsed.slice(0, 3).map(v => ({
+                ...v,
+                objects: stripRedundantCodeForSnapshot(v?.objects)
+            }));
+            localStorage.setItem(VERSIONS_KEY, JSON.stringify(compacted));
+            return true;
+        }
+    } catch (_) {}
+    try {
+        localStorage.removeItem(VERSIONS_KEY);
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
 
 export function registerProceduralIndividualFactory(sourceType, factoryFn) {
     if (typeof sourceType === 'string' && sourceType.trim() && typeof factoryFn === 'function') {
@@ -561,10 +596,30 @@ export function getSavedWorldObjects() {
     return normalizeLegacyCopyNames(defaults).list;
 }
 
+export function isWorldObjectsLoaded() {
+    return hasLoadedWorldObjects;
+}
+
 /**
- * Guarda la lista completa en LocalStorage y la sincroniza con el servidor.
+ * Obtiene una instantánea limpia y clonada de los objetos vivos actualmente en la escena 3D.
  */
-export function saveWorldObjects(objectsList, explicitUpdatedAt = null) {
+export function getActiveWorldObjectsSnapshot() {
+    const list = [];
+    activeWorldObjects.forEach((entry) => {
+        if (!entry || !entry.data) return;
+        const cloned = JSON.parse(JSON.stringify(entry.data));
+        if (cloned.url) {
+            cloned.url = normalizeCustomModelUrl(cloned.url);
+        }
+        list.push(cloned);
+    });
+    return normalizeLegacyCopyNames(list).list;
+}
+
+/**
+ * Guarda la lista completa en LocalStorage (con recuperación ante límite de cuota) y la sincroniza con el servidor.
+ */
+export function saveWorldObjects(objectsList, explicitUpdatedAt = null, options = {}) {
     const normalized = Array.isArray(objectsList)
         ? objectsList.map(obj => (obj && typeof obj === 'object' && obj.url ? { ...obj, url: normalizeCustomModelUrl(obj.url) } : obj))
         : [];
@@ -572,15 +627,40 @@ export function saveWorldObjects(objectsList, explicitUpdatedAt = null) {
     if (!isLocalEditorRuntime()) {
         staticOfficialWorldObjects = normalized;
         staticOfficialWorldUpdatedAt = ts;
-        return;
+        return { localSaved: true, syncPromise: Promise.resolve({ ok: true }) };
     }
+
+    let localSaved = false;
+    const serialized = JSON.stringify(normalized);
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+        localStorage.setItem(STORAGE_KEY, serialized);
         localStorage.setItem(STORAGE_UPDATED_KEY, String(ts));
+        localSaved = true;
     } catch (err) {
-        console.error('[WorldObjectsManager] Error guardando objetos del mundo:', err);
+        console.warn('[WorldObjectsManager] Cuota o fallo en LocalStorage al guardar objetos; intentando liberar historial antiguo...', err);
+        if (freeLocalStorageVersionsForQuota()) {
+            try {
+                localStorage.setItem(STORAGE_KEY, serialized);
+                localStorage.setItem(STORAGE_UPDATED_KEY, String(ts));
+                localSaved = true;
+            } catch (retryErr) {
+                try {
+                    localStorage.removeItem(VERSIONS_KEY);
+                    localStorage.setItem(STORAGE_KEY, serialized);
+                    localStorage.setItem(STORAGE_UPDATED_KEY, String(ts));
+                    localSaved = true;
+                } catch (finalErr) {
+                    console.error('[WorldObjectsManager] Error definitivo guardando objetos en LocalStorage:', finalErr);
+                }
+            }
+        }
     }
-    sendWorldServerSync({ action: 'save-objects', objects: normalized, updatedAt: ts });
+
+    const syncPromise = options?.skipServerSync
+        ? Promise.resolve({ ok: true, skipped: true })
+        : sendWorldServerSync({ action: 'save-objects', objects: normalized, updatedAt: ts });
+
+    return { localSaved, syncPromise };
 }
 
 /**
@@ -1070,14 +1150,11 @@ export function updatePlacedObjectTransform(id, { x, z, position, rotationY, sca
 }
 
 /**
- * Persiste explícitamente todos los objetos activos en memoria a LocalStorage y al servidor.
+ * Persiste explícitamente todos los objetos activos en memoria a LocalStorage y opcionalmente al servidor.
  */
-export function commitStagedWorldObjects() {
-    const all = [];
-    activeWorldObjects.forEach((entry) => {
-        all.push({ ...entry.data });
-    });
-    saveWorldObjects(all);
+export function commitStagedWorldObjects(options = {}) {
+    const all = getActiveWorldObjectsSnapshot();
+    saveWorldObjects(all, null, options);
     return all;
 }
 
@@ -1549,11 +1626,15 @@ export async function loadAndSpawnWorldObjects() {
 
                 scene.add(mesh);
                 activeWorldObjects.set(item.id, { data: item, mesh });
+                if (mesh.getObjectByName && mesh.getObjectByName('chestLidPivot')) {
+                    syncColorChestVisualState(mesh);
+                }
             } catch (err) {
                 console.warn('[WorldObjectsManager] Error cargando objeto guardado:', item.name, err);
             }
         }
     } finally {
+        hasLoadedWorldObjects = true;
         isSpawningWorldObjects = false;
     }
 }
@@ -1748,8 +1829,10 @@ export function getSceneVersions() {
 /**
  * Guarda una nueva versión snapshot del escenario actual.
  */
-export function saveSceneVersion(customName = '') {
-    const all = getSavedWorldObjects();
+export function saveSceneVersion(customName = '', options = {}) {
+    const all = Array.isArray(options?.objects)
+        ? options.objects
+        : (hasLoadedWorldObjects ? getActiveWorldObjectsSnapshot() : getSavedWorldObjects());
     const versions = getSceneVersions();
     const now = new Date();
     
@@ -1766,13 +1849,24 @@ export function saveSceneVersion(customName = '') {
     if (versions.length > MAX_SCENE_VERSIONS) {
         versions.length = MAX_SCENE_VERSIONS;
     }
+    const localVersions = versions.map(v => ({
+        ...v,
+        objects: stripRedundantCodeForSnapshot(v?.objects)
+    }));
     try {
-        localStorage.setItem(VERSIONS_KEY, JSON.stringify(versions));
+        localStorage.setItem(VERSIONS_KEY, JSON.stringify(localVersions));
     } catch (err) {
-        console.warn('[WorldObjectsManager] Error guardando snapshot de versión:', err);
+        console.warn('[WorldObjectsManager] Cuota ajustada al guardar snapshot en LocalStorage, recortando copias locales:', err);
+        try {
+            localStorage.setItem(VERSIONS_KEY, JSON.stringify(localVersions.slice(0, 3)));
+        } catch (_) {
+            try { localStorage.removeItem(VERSIONS_KEY); } catch (_) {}
+        }
     }
-    sendWorldServerSync({ action: 'save-versions', versions });
-    return versionRecord;
+    const syncPromise = options?.skipServerSync
+        ? Promise.resolve({ ok: true, skipped: true })
+        : sendWorldServerSync({ action: 'save-versions', versions });
+    return { ...versionRecord, syncPromise };
 }
 
 /**
@@ -1802,20 +1896,30 @@ export function deleteSceneVersion(versionId) {
 }
 
 /**
- * Envía datos de objetos del mundo y versiones al servidor en segundo plano.
+ * Envía datos de objetos del mundo y versiones al servidor en segundo plano o secuencialmente.
  * Garantiza persistencia física en disco sin consumir tokens de IA.
  */
 function sendWorldServerSync(payload) {
-    if (typeof window === 'undefined' || !isLocalEditorRuntime()) return;
+    if (typeof window === 'undefined' || !isLocalEditorRuntime()) {
+        return Promise.resolve({ ok: false, skipped: true });
+    }
     try {
-        fetch('/api/world-objects', {
+        return fetch('/api/world-objects', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
-        }).catch(err => {
-            console.warn('[WorldObjectsManager] Sincronización en segundo plano con servidor:', err);
-        });
-    } catch (_) {}
+        })
+            .then(async (res) => {
+                const data = await res.json().catch(() => ({}));
+                return { ok: Boolean(res.ok && data?.success !== false), status: res.status, ...data };
+            })
+            .catch(err => {
+                console.warn('[WorldObjectsManager] Sincronización en segundo plano con servidor:', err);
+                return { ok: false, error: err?.message || String(err) };
+            });
+    } catch (err) {
+        return Promise.resolve({ ok: false, error: err?.message || String(err) });
+    }
 }
 
 let isWorldServerSyncInitialized = false;
