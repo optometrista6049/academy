@@ -1209,7 +1209,10 @@ function openColorLockModal({ onCancel, onSolved }) {
                 filter: brightness(1.16);
                 transform: translateY(-1px);
             }
-            @media (max-width: 540px) {
+            .ccSideCol {
+                display: contents;
+            }
+            @media (max-width: 540px) and (orientation: portrait), (max-width: 540px) and (min-height: 541px) {
                 .ccWoodFrameOuter {
                     padding: 8px;
                 }
@@ -1232,6 +1235,123 @@ function openColorLockModal({ onCancel, onSolved }) {
                 }
                 .ccActions button {
                     flex: 1;
+                }
+            }
+            /* Diseño en 2 columnas para móvil en horizontal (pantalla completa o con barras) */
+            @media (max-height: 540px) and (orientation: landscape) {
+                #colorChestLockOverlay {
+                    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+                }
+                .ccWoodFrameOuter {
+                    width: min(880px, 100%);
+                    max-height: calc(100dvh - 12px);
+                    overflow: hidden;
+                    padding: 7px;
+                }
+                .ccPanel {
+                    display: grid;
+                    grid-template-columns: minmax(0, 1.38fr) minmax(220px, 0.92fr);
+                    grid-template-rows: auto minmax(0, 1fr);
+                    column-gap: 12px;
+                    row-gap: 6px;
+                    padding: 9px 12px;
+                }
+                .ccHeader {
+                    grid-column: 1 / -1;
+                    grid-row: 1;
+                    align-items: center;
+                    padding-bottom: 5px;
+                    gap: 10px;
+                }
+                .ccTitle {
+                    font-size: 0.95rem;
+                    line-height: 1.15;
+                }
+                .ccSubtitle {
+                    font-size: 0.71rem;
+                    line-height: 1.2;
+                    margin-top: 2px;
+                }
+                .ccCloseBtn {
+                    width: 40px;
+                    height: 34px;
+                    font-size: 0.95rem;
+                }
+                .ccDialBoard {
+                    grid-column: 1;
+                    grid-row: 2;
+                    align-self: center;
+                    width: min(100%, calc((100dvh - 102px) * 520 / 286));
+                    height: auto;
+                    margin: 0 auto;
+                }
+                .ccSlot {
+                    width: clamp(56px, 16.5dvh, 92px);
+                }
+                .ccSlot .ccGemTile {
+                    width: 100%;
+                    height: 100%;
+                }
+                .ccSideCol {
+                    grid-column: 2;
+                    grid-row: 2;
+                    display: flex;
+                    flex-direction: column;
+                    justify-content: space-between;
+                    align-items: stretch;
+                    gap: 6px;
+                    min-height: 0;
+                }
+                .ccTrayWrap {
+                    gap: 4px;
+                }
+                .ccTrayTitle {
+                    font-size: 0.72rem;
+                }
+                .ccPedestal {
+                    width: 100%;
+                    padding: 8px 6px;
+                }
+                .ccTrayRow {
+                    display: flex;
+                    flex-wrap: wrap;
+                    justify-content: center;
+                    gap: 6px;
+                }
+                .ccTriCell,
+                .ccPedestal .ccGemTile {
+                    width: clamp(54px, 15.5dvh, 84px);
+                }
+                .ccGemText {
+                    font-size: 0.6rem;
+                    padding: 1px 5px;
+                    letter-spacing: 0.04em;
+                }
+                .ccFeedback {
+                    min-height: 16px;
+                    font-size: 0.72rem;
+                    line-height: 1.25;
+                }
+                .ccActions {
+                    justify-content: stretch;
+                    gap: 6px;
+                    padding-top: 0;
+                    flex-wrap: nowrap;
+                }
+                .ccActions button {
+                    flex: 1;
+                    min-height: 40px;
+                    padding: 6px 10px;
+                    font-size: 0.8rem;
+                    white-space: nowrap;
+                }
+            }
+            @media (max-height: 365px) and (orientation: landscape) {
+                .ccSubtitle {
+                    display: none;
+                }
+                .ccDialBoard {
+                    width: min(100%, calc((100dvh - 82px) * 520 / 286));
                 }
             }
         </style>
@@ -1393,18 +1513,20 @@ function openColorLockModal({ onCancel, onSolved }) {
                     <div class="ccSlotsLayer" id="ccSlotsGrid"></div>
                 </div>
 
-                <div class="ccTrayWrap">
-                    <div class="ccTrayTitle">Gemas disponibles</div>
-                    <div class="ccPedestal" id="ccPedestal">
-                        <div class="ccTrayRow" id="ccTray"></div>
+                <div class="ccSideCol">
+                    <div class="ccTrayWrap">
+                        <div class="ccTrayTitle">Gemas disponibles</div>
+                        <div class="ccPedestal" id="ccPedestal">
+                            <div class="ccTrayRow" id="ccTray"></div>
+                        </div>
                     </div>
-                </div>
 
-                <div class="ccFeedback" id="ccFeedback" aria-live="polite"></div>
+                    <div class="ccFeedback" id="ccFeedback" aria-live="polite"></div>
 
-                <div class="ccActions">
-                    <button type="button" class="ccBtnSecondary" id="ccResetBtn">Reiniciar</button>
-                    <button type="button" class="ccBtnPrimary" id="ccSubmitBtn" disabled>Abrir baúl</button>
+                    <div class="ccActions">
+                        <button type="button" class="ccBtnSecondary" id="ccResetBtn">Reiniciar</button>
+                        <button type="button" class="ccBtnPrimary" id="ccSubmitBtn" disabled>Abrir baúl</button>
+                    </div>
                 </div>
             </div>
         </div>
