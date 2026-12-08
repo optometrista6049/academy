@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { 
     getCustomItems, 
     saveCustomItem, 
@@ -18,6 +19,19 @@ import {
     importItemsJSON,
     updateCustomItemName
 } from '../systems/customItemStorage.js';
+import {
+    getUploadedModelsCatalog,
+    uploadLocalModelToServer,
+    registerUploadedModel,
+    renameUploadedModel,
+    deleteUploadedModel,
+    syncServerModelsCatalog,
+    checkGlbAvailability,
+    getGlbFromLocalCache,
+    normalizeCustomModelUrl,
+    getSavedWorldObjects
+} from '../systems/worldObjectsManager.js';
+import { resolveVersionedAssetUrl } from '../systems/repoAssetResolver.js';
 import { sanitizeAndUpgradeR128ThreeCode } from '../systems/threeCodeSandbox.js';
 import { showDevModalDialog, escapeHtml } from './devModalDialog.js';
 import { showDevToast } from './devPanel.js';
@@ -45,34 +59,50 @@ let genBackLight = null;
 let genResizeObserver = null;
 let genCurrentCode = '';
 let genCurrentId = null;
+let genCurrentKind = 'custom'; // 'custom' | 'glb'
+let genCurrentGlbItem = null;
+let genSearchQuery = '';
+let genFilterType = 'all'; // 'all' | 'custom' | 'glb'
+let genPreviewLoadSeq = 0;
+let genUploadedModelsListener = null;
+let genCustomItemsListener = null;
+let genMixer = null;
+let genGlbClips = [];
+let genMixerLastTime = null;
 
 export function renderModelGeneratorTab(container) {
     const customItems = getCustomItems();
     const firstItem = customItems[0];
+    genCurrentKind = 'custom';
+    genCurrentGlbItem = null;
 
     container.innerHTML = `
         <div class="devGenWrapper">
-            <!-- COLUMNA IZQUIERDA: AÑADIR DESDE CHAT, EDITOR Y ACCIONES -->
+            <!-- COLUMNA IZQUIERDA: AÑADIR DESDE CHAT / PC, EDITOR Y ACCIONES -->
             <div class="devGenLeft styledScrollbar">
 
-                <!-- SECCIÓN 1: AÑADIR / IMPORTAR CÓDIGO DEL CHAT -->
-                <div class="devSectionTitle">1. Añadir Modelo 3D (Chat o Código Three.js)</div>
+                <!-- SECCIÓN 1: AÑADIR MODELO 3D -->
+                <div class="devSectionTitle">1. Añadir Modelo 3D (Chat o .GLB del PC)</div>
                 <div class="devStudioActionBox">
                     <p class="devStudioActionDesc">
-                        Pídeme cualquier objeto o estructura 3D por este chat y pega aquí el código Three.js (r128) para previsualizarlo, guardarlo en tu biblioteca y usarlo en <strong>Acople al Player</strong> o <strong>Modo Dios</strong>.
+                        Pega código Three.js del chat o sube cualquier modelo <strong>.GLB / .GLTF</strong> desde tu PC para previsualizarlo, guardarlo en la biblioteca única y usarlo en <strong>Modo Dios</strong> o <strong>Acople al Player</strong>.
                     </p>
-                    <div class="devStudioActionRow">
-                        <button id="devPasteExternalCodeBtn" class="devActionBtn" style="flex:1;min-width:170px;padding:8px 12px;display:flex;align-items:center;justify-content:center;gap:6px;" title="Pega código Three.js r128 generado en el chat y compílalo al instante">
-                            📥 Pegar Código del Chat
+                    <div class="devStudioActionRow" style="flex-wrap:wrap;">
+                        <button id="devPasteExternalCodeBtn" class="devActionBtn" style="flex:1;min-width:155px;padding:8px 10px;display:flex;align-items:center;justify-content:center;gap:6px;" title="Pega código Three.js r128 generado en el chat y compílalo al instante">
+                            📥 Pegar Código
                         </button>
-                        <button id="devStudioNewBlankBtn" class="devSecondaryBtn" style="padding:8px 12px;" title="Empezar una plantilla Three.js en blanco sin sobreescribir el objeto actual">
+                        <button id="devUploadGlbStudioBtn" class="devActionBtn" style="flex:1;min-width:155px;padding:8px 10px;background:#0f766e;border-color:#14b8a6;color:#ffffff;display:flex;align-items:center;justify-content:center;gap:6px;" title="Subir archivo .GLB / .GLTF desde tu ordenador a la biblioteca única">
+                            📁 Subir .GLB del PC
+                        </button>
+                        <input type="file" id="devUploadGlbStudioInput" accept=".glb,.gltf" style="display:none;" />
+                        <button id="devStudioNewBlankBtn" class="devSecondaryBtn" style="padding:8px 10px;" title="Empezar una plantilla Three.js en blanco sin sobreescribir el objeto actual">
                             ➕ En Blanco
                         </button>
                     </div>
                 </div>
 
                 <!-- SECCIÓN 2: METADATOS DEL OBJETO -->
-                <div class="devSectionTitle" style="margin-top:16px;display:flex;justify-content:space-between;align-items:center;">
+                <div class="devSectionTitle" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;">
                     <span>2. Propiedades del Objeto</span>
                     <span id="devCurrentModeBadge" class="devModeBadge" style="font-size:0.68rem;padding:2px 8px;"></span>
                 </div>
@@ -81,7 +111,7 @@ export function renderModelGeneratorTab(container) {
                         <label>Nombre:</label>
                         <input type="text" id="devItemNameInput" class="devTextInput" value="${escapeHtml(firstItem ? firstItem.name : 'Espada de Energía')}" placeholder="Nombre del objeto" />
                     </div>
-                    <div class="devPropField" style="max-width:90px;">
+                    <div class="devPropField" style="max-width:86px;">
                         <label>Icono:</label>
                         <input type="text" id="devItemIconInput" class="devTextInput" value="${escapeHtml(firstItem ? firstItem.icon : '⚔️')}" maxlength="4" style="text-align:center;font-size:1.1rem;" />
                     </div>
@@ -96,19 +126,38 @@ export function renderModelGeneratorTab(container) {
                     </div>
                 </div>
 
-                <!-- SECCIÓN 3: EDITOR DE CÓDIGO THREE.JS -->
-                <div class="devSectionTitle" style="margin-top:16px;display:flex;justify-content:space-between;align-items:center;">
-                    <span>3. Código Three.js Procedural (En Vivo)</span>
-                    <button id="devCompileCodeBtn" class="devSmallBtn" title="Compilar y actualizar previsualización 3D">
-                        ⚡ Compilar Vista
-                    </button>
+                <!-- SECCIÓN 3A: EDITOR DE CÓDIGO THREE.JS -->
+                <div id="devThreeCodeSection">
+                    <div class="devSectionTitle" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;">
+                        <span>3. Código Three.js Procedural (En Vivo)</span>
+                        <button id="devCompileCodeBtn" class="devSmallBtn" title="Compilar y actualizar previsualización 3D">
+                            ⚡ Compilar Vista
+                        </button>
+                    </div>
+
+                    <div class="devCodeEditorWrap">
+                        <textarea id="devCodeEditor" class="devCodeTextarea styledScrollbar" spellcheck="false"></textarea>
+                    </div>
                 </div>
 
-                <div class="devCodeEditorWrap">
-                    <textarea id="devCodeEditor" class="devCodeTextarea styledScrollbar" spellcheck="false"></textarea>
+                <!-- SECCIÓN 3B: PROPIEDADES Y GESTIÓN DE MODELO .GLB -->
+                <div id="devGlbInfoSection" class="devGlbInfoCard" style="display:none;">
+                    <div class="devSectionTitle" style="margin:0 0 8px 0;">3. Archivo Binario .GLB / .GLTF</div>
+                    <div id="devGlbFileMeta" class="devGlbFileMeta"></div>
+                    <div class="devGlbInfoActions">
+                        <button type="button" id="devGlbReplaceBtn" class="devSecondaryBtn" style="flex:1;padding:7px 10px;font-size:0.76rem;" title="Reemplazar el archivo .GLB manteniendo su nombre en biblioteca">
+                            🔄 Reemplazar .GLB
+                        </button>
+                        <button type="button" id="devGlbDownloadFileBtn" class="devSecondaryBtn" style="padding:7px 10px;font-size:0.76rem;" title="Descargar copia del archivo .GLB">
+                            ⬇️ Descargar
+                        </button>
+                        <button type="button" id="devGlbDeleteFileBtn" class="devSecondaryBtn" style="padding:7px 10px;font-size:0.76rem;color:#fca5a5;border-color:rgba(248,113,113,0.45);" title="Eliminar modelo de la biblioteca y disco">
+                            🗑️ Eliminar
+                        </button>
+                    </div>
                 </div>
 
-                <!-- MÉTRICAS Y RESULTADO DE COMPILACIÓN -->
+                <!-- MÉTRICAS Y RESULTADO DE COMPILACIÓN / CARGA -->
                 <div id="devCompileStatus" class="devCompileStatus">
                     <span id="devStatusIcon">✅</span>
                     <span id="devStatusMsg">Listo para compilar.</span>
@@ -116,7 +165,7 @@ export function renderModelGeneratorTab(container) {
                 </div>
 
                 <!-- SECCIÓN 4: ACCIONES DE GUARDADO Y PRUEBA -->
-                <div class="devSaveActionsBar">
+                <div id="devThreeActionsBar" class="devSaveActionsBar">
                     <button id="devSaveToLibraryBtn" class="devSaveBtn">
                         💾 Guardar en Biblioteca
                     </button>
@@ -128,9 +177,18 @@ export function renderModelGeneratorTab(container) {
                     </button>
                 </div>
 
+                <div id="devGlbActionsBar" class="devSaveActionsBar" style="display:none;">
+                    <button id="devSaveGlbMetaBtn" class="devSaveBtn">
+                        💾 Guardar Nombre
+                    </button>
+                    <button id="devTestGlbInEquipBtn" class="devActionBtn" style="background:#15803d;">
+                        🎒 Probar en Acople Player
+                    </button>
+                </div>
+
             </div>
 
-            <!-- COLUMNA DERECHA: VIEWPORT 3D Y GESTIÓN DE BIBLIOTECA -->
+            <!-- COLUMNA DERECHA: VIEWPORT 3D Y BIBLIOTECA ÚNICA -->
             <div class="devGenRight">
                 
                 <!-- 1. VIEWPORT 3D -->
@@ -157,31 +215,46 @@ export function renderModelGeneratorTab(container) {
                     <div id="devGenCanvasContainer" class="devGenCanvasContainer">
                         <canvas id="devGen3DCanvas"></canvas>
                         <div class="devViewportHint">🖱️ Arrastra para rotar 360° | Rueda para zoom</div>
-                        <div id="devGenLoadingEl" class="devViewportLoading" style="display:none;">Generando modelo...</div>
+                        <div id="devGenLoadingEl" class="devViewportLoading" style="display:none;">Cargando modelo 3D...</div>
                     </div>
                 </div>
 
-                <!-- 2. BANDEJA DE BIBLIOTECA GUARDADA -->
+                <!-- 2. BANDEJA DE BIBLIOTECA ÚNICA -->
                 <div class="devLibrarySection styledScrollbar">
-                    <div class="devLibraryHeader">
-                        <div style="display:flex;align-items:center;gap:10px;">
-                            <div class="devSectionTitle" style="margin:0;">📚 Biblioteca de Modelos Guardados</div>
-                            <button id="devNewItemBtn" class="devActionBtn" style="padding:4px 10px;font-size:0.75rem;background:#10b981;color:#0e1410;font-weight:700;" title="Crear un nuevo objeto limpio desde cero">
-                                ➕ Nuevo Objeto
+                    <div class="devLibraryHeader" style="flex-wrap:wrap;gap:8px;">
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <div class="devSectionTitle" style="margin:0;">📚 Biblioteca Única 3D <span id="devLibraryTotalCount" style="color:rgba(255,255,255,0.6);font-weight:600;"></span></div>
+                            <button id="devNewItemBtn" class="devActionBtn" style="padding:4px 10px;font-size:0.74rem;background:#10b981;color:#0e1410;font-weight:700;" title="Crear un nuevo objeto Three.js desde cero">
+                                ➕ Nuevo 3D
+                            </button>
+                            <button id="devLibQuickUploadGlbBtn" class="devActionBtn" style="padding:4px 10px;font-size:0.74rem;background:#0f766e;border-color:#14b8a6;color:#ffffff;font-weight:700;" title="Subir un archivo .GLB / .GLTF desde tu PC">
+                                📁 + .GLB
                             </button>
                         </div>
                         <div class="devLibraryTools">
-                            <button id="devExportJsonBtn" class="devSmallBtn" title="Exportar objetos en formato JSON">💾 Exportar</button>
-                            <label class="devSmallBtn" style="cursor:pointer;" title="Importar objetos JSON">
+                            <button id="devExportJsonBtn" class="devSmallBtn" title="Exportar modelos Three.js en formato JSON">💾 Exportar</button>
+                            <label class="devSmallBtn" style="cursor:pointer;" title="Importar modelos Three.js JSON">
                                 📂 Importar
                                 <input type="file" id="devImportJsonInput" accept=".json" style="display:none;" />
                             </label>
-                            <button id="devResetLibBtn" class="devSmallBtn" style="color:#f87171;" title="Restaurar presets iniciales">🔄 Reset</button>
+                            <button id="devResetLibBtn" class="devSmallBtn" style="color:#f87171;" title="Restaurar presets Three.js iniciales">🔄 Reset</button>
+                        </div>
+                    </div>
+
+                    <div class="devLibrarySearchRow">
+                        <div class="devLibrarySearchWrap">
+                            <input type="text" id="devLibrarySearchInput" class="devLibrarySearchInput" value="${escapeHtml(genSearchQuery)}" placeholder="🔍 Buscar modelo por nombre o archivo..." autocomplete="off" />
+                            <button type="button" id="devLibrarySearchClearBtn" class="devLibrarySearchClearBtn" style="display:${genSearchQuery ? 'flex' : 'none'};" title="Limpiar búsqueda">✕</button>
+                        </div>
+                        <div class="devLibraryFilterPills" role="group" aria-label="Filtrar tipo de modelo">
+                            <button type="button" class="devLibFilterBtn ${genFilterType === 'all' ? 'active' : ''}" data-filter="all">Todos</button>
+                            <button type="button" class="devLibFilterBtn ${genFilterType === 'glb' ? 'active' : ''}" data-filter="glb">GLB</button>
+                            <button type="button" class="devLibFilterBtn ${genFilterType === 'custom' ? 'active' : ''}" data-filter="custom">Three.js</button>
                         </div>
                     </div>
 
                     <div id="devLibraryCardsGrid" class="devLibraryGrid">
-                        <!-- Se puebla dinámicamente -->
+                        <!-- Se puebla dinámicamente con todos los modelos unificados -->
                     </div>
                 </div>
 
@@ -192,23 +265,55 @@ export function renderModelGeneratorTab(container) {
     // Inicializar el visor 3D
     initGenerator3DViewport();
 
-    // Cargar el primer modelo en el editor y visor
-    if (firstItem) {
-        loadItemIntoEditor(firstItem);
-    } else {
-        compileAndPreviewCode(`
-            const group = new THREE.Group();
-            const mesh = new THREE.Mesh(
-                new THREE.BoxGeometry(0.2, 0.2, 0.2),
-                new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8, roughness: 0.2 })
-            );
-            group.add(mesh);
-            return group;
-        `);
+    const pendingGlbId = sessionStorage.getItem('monteserin_studio_preview_glb_id');
+    if (pendingGlbId) {
+        sessionStorage.removeItem('monteserin_studio_preview_glb_id');
     }
 
-    // Renderizar las tarjetas de la biblioteca
+    let loadedPendingGlb = false;
+    if (pendingGlbId) {
+        const initialGlbList = getUploadedModelsCatalog();
+        const foundPending = initialGlbList.find(m => m.id === pendingGlbId || m.filename === pendingGlbId || `server_${m.filename}` === pendingGlbId);
+        if (foundPending) {
+            loadedPendingGlb = true;
+            loadGlbIntoEditor(foundPending);
+        }
+    }
+
+    if (!loadedPendingGlb) {
+        if (firstItem) {
+            loadItemIntoEditor(firstItem);
+        } else {
+            const firstGlb = getUploadedModelsCatalog()[0];
+            if (firstGlb) {
+                loadGlbIntoEditor(firstGlb);
+            } else {
+                compileAndPreviewCode(`
+                    const group = new THREE.Group();
+                    const mesh = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.2, 0.2, 0.2),
+                        new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8, roughness: 0.2 })
+                    );
+                    group.add(mesh);
+                    return group;
+                `);
+            }
+        }
+    }
+
+    // Renderizar las tarjetas de la biblioteca unificada y descubrir .GLB en disco
     renderLibraryCards();
+    syncServerModelsCatalog().then((syncedList) => {
+        if (pendingGlbId && !loadedPendingGlb) {
+            const foundAfterSync = (syncedList || []).find(m => m.id === pendingGlbId || m.filename === pendingGlbId || `server_${m.filename}` === pendingGlbId);
+            if (foundAfterSync) {
+                loadedPendingGlb = true;
+                loadGlbIntoEditor(foundAfterSync);
+                return;
+            }
+        }
+        renderLibraryCards();
+    });
 
     // Configurar escuchas de eventos
     setupGeneratorEvents();
@@ -304,8 +409,17 @@ function initGenerator3DViewport() {
             genCurrentObject.rotation.y += 0.015;
         }
 
+        const nowMs = performance.now();
         if (genAnimateModel && genCurrentObject) {
-            applyProceduralPreviewAnimation(genCurrentObject, performance.now() * 0.001);
+            if (genMixer && genGlbClips.length > 0) {
+                const dt = Math.min(0.05, Math.max(0, (nowMs - (genMixerLastTime ?? nowMs)) * 0.001));
+                genMixerLastTime = nowMs;
+                genMixer.update(dt);
+            } else {
+                applyProceduralPreviewAnimation(genCurrentObject, nowMs * 0.001);
+            }
+        } else {
+            genMixerLastTime = null;
         }
 
         if (genControls) genControls.update();
@@ -316,11 +430,65 @@ function initGenerator3DViewport() {
     animate();
 }
 
+function disposePreviewMixer() {
+    if (genMixer) {
+        try {
+            genMixer.stopAllAction();
+            if (genCurrentObject) genMixer.uncacheRoot(genCurrentObject);
+        } catch (_) {}
+        genMixer = null;
+    }
+    genGlbClips = [];
+    genMixerLastTime = null;
+}
+
+function syncAnimateButtonUI(enabled) {
+    const animateBtn = document.getElementById('devToggleAnimateModelBtn');
+    if (!animateBtn) return;
+    animateBtn.disabled = !enabled;
+    animateBtn.style.opacity = enabled ? '1' : '0.45';
+    animateBtn.classList.toggle('activeCam', Boolean(enabled && genAnimateModel));
+    animateBtn.textContent = genAnimateModel && enabled ? '⏸️ Animar' : '▶️ Animar';
+}
+
+function formatGlbBytes(bytes) {
+    const n = Number(bytes || 0);
+    if (!n || n <= 0) return 'Tamaño desconocido';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 /**
- * Carga un ítem de la biblioteca en el editor de código y en las propiedades.
+ * Alterna la columna izquierda entre modo Código Three.js y modo Inspección .GLB.
+ */
+function switchStudioEditorMode(mode) {
+    genCurrentKind = mode === 'glb' ? 'glb' : 'custom';
+    const threeSec = document.getElementById('devThreeCodeSection');
+    const glbSec = document.getElementById('devGlbInfoSection');
+    const threeBar = document.getElementById('devThreeActionsBar');
+    const glbBar = document.getElementById('devGlbActionsBar');
+
+    if (threeSec) threeSec.style.display = genCurrentKind === 'custom' ? 'block' : 'none';
+    if (glbSec) glbSec.style.display = genCurrentKind === 'glb' ? 'block' : 'none';
+    if (threeBar) threeBar.style.display = genCurrentKind === 'custom' ? 'flex' : 'none';
+    if (glbBar) glbBar.style.display = genCurrentKind === 'glb' ? 'flex' : 'none';
+
+    const canAnimate = genCurrentKind === 'custom' || genGlbClips.length > 0;
+    syncAnimateButtonUI(canAnimate);
+}
+
+/**
+ * Carga un ítem Three.js de la biblioteca en el editor de código y en las propiedades.
  */
 function loadItemIntoEditor(item) {
     if (!item) return;
+    genPreviewLoadSeq++;
+    const loadingEl = document.getElementById('devGenLoadingEl');
+    if (loadingEl) loadingEl.style.display = 'none';
+
+    genCurrentKind = 'custom';
+    genCurrentGlbItem = null;
     genCurrentId = item.id;
     genCurrentCode = item.code || '';
 
@@ -334,8 +502,219 @@ function loadItemIntoEditor(item) {
     if (socketSelect && item.socket) socketSelect.value = item.socket;
     if (codeEditor) codeEditor.value = item.code || '';
 
+    switchStudioEditorMode('custom');
     compileAndPreviewCode(item.code);
     updateEditorStatusBadge();
+}
+
+/**
+ * Carga y previsualiza un modelo binario .GLB / .GLTF en el Visor 3D Studio.
+ */
+async function loadGlbIntoEditor(glbItem) {
+    if (!glbItem) return;
+    const seq = ++genPreviewLoadSeq;
+
+    genCurrentKind = 'glb';
+    genCurrentGlbItem = glbItem;
+    genCurrentId = glbItem.id;
+
+    const nameInput = document.getElementById('devItemNameInput');
+    const iconInput = document.getElementById('devItemIconInput');
+    const socketSelect = document.getElementById('devItemSocketSelect');
+    const fileMetaEl = document.getElementById('devGlbFileMeta');
+    const loadingEl = document.getElementById('devGenLoadingEl');
+    const statusIcon = document.getElementById('devStatusIcon');
+    const statusMsg = document.getElementById('devStatusMsg');
+    const metricsBadge = document.getElementById('devObjectMetrics');
+
+    if (nameInput) nameInput.value = glbItem.name || glbItem.filename?.replace(/\.[^/.]+$/, '') || 'Modelo GLB';
+    if (iconInput) iconInput.value = glbItem.icon || '🧊';
+    if (socketSelect) socketSelect.value = glbItem.socket || 'rightHand';
+
+    switchStudioEditorMode('glb');
+    updateEditorStatusBadge();
+    renderLibraryCards();
+
+    const normUrl = normalizeCustomModelUrl(glbItem.url || (glbItem.filename ? `./assets/models/custom/${glbItem.filename}` : ''));
+    const filename = glbItem.filename || (normUrl.split('/').pop() || '').split('?')[0] || 'modelo.glb';
+
+    const renderMetaBlock = (statusText, statusColor) => {
+        if (!fileMetaEl) return;
+        fileMetaEl.innerHTML = `
+            <div><strong>Archivo:</strong> <code>${escapeHtml(filename)}</code></div>
+            <div><strong>Ruta repo:</strong> <code>public/assets/models/custom/${escapeHtml(filename)}</code></div>
+            <div><strong>Tamaño:</strong> ${escapeHtml(formatGlbBytes(glbItem.size))} &bull; <strong>Estado:</strong> <span style="color:${statusColor};font-weight:700;">${escapeHtml(statusText)}</span></div>
+        `;
+    };
+
+    renderMetaBlock('Comprobando disponibilidad...', '#94a3b8');
+
+    if (loadingEl) {
+        loadingEl.textContent = `Cargando ${filename}...`;
+        loadingEl.style.display = 'flex';
+    }
+    if (statusIcon) statusIcon.textContent = '⏳';
+    if (statusMsg) {
+        statusMsg.textContent = `Cargando ${filename} en visor 3D...`;
+        statusMsg.style.color = '#fbbf24';
+    }
+
+    try {
+        const availability = await checkGlbAvailability(normUrl, filename);
+        if (seq !== genPreviewLoadSeq || !genScene) return;
+
+        if (availability.status === 'server') {
+            renderMetaBlock('Listo en servidor / repo', '#34d399');
+        } else if (availability.status === 'cache') {
+            renderMetaBlock('Solo en caché local (IndexedDB)', '#fbbf24');
+        } else {
+            renderMetaBlock('Archivo .GLB no encontrado (usa Reemplazar .GLB)', '#f87171');
+        }
+
+        const cachedData =
+            (normUrl ? await getGlbFromLocalCache(normUrl) : null) ||
+            (filename ? await getGlbFromLocalCache(filename) : null);
+
+        if (seq !== genPreviewLoadSeq || !genScene) return;
+
+        const loader = new GLTFLoader();
+        const onGltfReady = (gltf) => {
+            if (seq !== genPreviewLoadSeq || !genScene) {
+                if (gltf?.scene) disposeObject3D(gltf.scene);
+                return;
+            }
+            if (loadingEl) loadingEl.style.display = 'none';
+
+            const model = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+            if (!model) {
+                if (statusIcon) statusIcon.textContent = '❌';
+                if (statusMsg) {
+                    statusMsg.textContent = 'El archivo .GLB no contiene ninguna escena 3D válida.';
+                    statusMsg.style.color = '#f87171';
+                }
+                return;
+            }
+
+            disposePreviewMixer();
+
+            if (genCurrentObject && genScene) {
+                genScene.remove(genCurrentObject);
+                disposeObject3D(genCurrentObject);
+                genCurrentObject = null;
+            }
+
+            let meshCount = 0;
+            model.traverse((node) => {
+                if (node.isMesh) {
+                    meshCount++;
+                    node.castShadow = true;
+                    node.receiveShadow = true;
+                }
+            });
+
+            genCurrentObject = model;
+            if (genWireframe) {
+                applyWireframeMode(genCurrentObject, true);
+            }
+
+            const clips = Array.isArray(gltf.animations) ? gltf.animations.filter(Boolean) : [];
+            if (clips.length > 0) {
+                genGlbClips = clips;
+                genMixer = new THREE.AnimationMixer(genCurrentObject);
+                genGlbClips.forEach((clip) => {
+                    const action = genMixer.clipAction(clip);
+                    action.reset();
+                    action.setLoop(THREE.LoopRepeat, Infinity);
+                    action.play();
+                });
+                genMixer.setTime(0);
+                genAnimateModel = true;
+                genMixerLastTime = performance.now();
+                syncAnimateButtonUI(true);
+            } else {
+                genAnimateModel = false;
+                syncAnimateButtonUI(false);
+            }
+
+            const box = new THREE.Box3().setFromObject(genCurrentObject);
+            const center = new THREE.Vector3();
+            const size = new THREE.Vector3();
+            if (!box.isEmpty()) {
+                box.getCenter(center);
+                box.getSize(size);
+                genCurrentObject.position.sub(center);
+            } else {
+                size.set(0.5, 0.5, 0.5);
+            }
+
+            genScene.add(genCurrentObject);
+
+            const floorY = Math.min(-0.12, -size.y * 0.5 - 0.01);
+            genCurrentFloorY = floorY;
+            if (genGridHelper) genGridHelper.position.y = floorY;
+            if (genFloorRing) genFloorRing.position.y = floorY + 0.001;
+            updateHumanScaleReference(size);
+
+            const centeredBox = new THREE.Box3().setFromObject(genCurrentObject);
+            frameCameraToBox(centeredBox);
+
+            if (statusIcon) statusIcon.textContent = '✅';
+            if (statusMsg) {
+                statusMsg.textContent = clips.length > 0
+                    ? `.GLB animado cargado: ${filename} (${clips.length} animación)`
+                    : `.GLB cargado: ${filename}`;
+                statusMsg.style.color = '#34d399';
+            }
+            if (metricsBadge) {
+                const animInfo = clips.length > 0 ? ` | 🎬 ${clips.length} anim.` : '';
+                metricsBadge.textContent = `${meshCount} malla(s) | ${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)}m${animInfo}`;
+            }
+        };
+
+        const onGltfError = (err) => {
+            if (seq !== genPreviewLoadSeq) return;
+            if (loadingEl) loadingEl.style.display = 'none';
+            if (statusIcon) statusIcon.textContent = '❌';
+            if (statusMsg) {
+                statusMsg.textContent = `Error cargando .GLB: ${err?.message || 'Archivo inaccesible'}`;
+                statusMsg.style.color = '#f87171';
+            }
+            if (metricsBadge) metricsBadge.textContent = '0 mallas | —';
+        };
+
+        if (availability.onServer || (!cachedData && normUrl)) {
+            const versionedUrl = normUrl.startsWith('blob:') || normUrl.startsWith('data:')
+                ? normUrl
+                : (resolveVersionedAssetUrl(normUrl, glbItem.hash || Date.now()) || normUrl);
+            loader.load(versionedUrl, onGltfReady, undefined, (err) => {
+                if (cachedData && typeof cachedData === 'string') {
+                    loader.load(cachedData, onGltfReady, undefined, onGltfError);
+                } else if (cachedData instanceof ArrayBuffer) {
+                    try {
+                        loader.parse(cachedData, '', onGltfReady, onGltfError);
+                    } catch (parseErr) {
+                        onGltfError(parseErr);
+                    }
+                } else {
+                    onGltfError(err);
+                }
+            });
+        } else if (cachedData && typeof cachedData === 'string') {
+            loader.load(cachedData, onGltfReady, undefined, onGltfError);
+        } else if (cachedData instanceof ArrayBuffer) {
+            loader.parse(cachedData, '', onGltfReady, onGltfError);
+        } else {
+            onGltfError(new Error('No se encontró el binario .GLB en disco ni caché local'));
+        }
+    } catch (err) {
+        if (seq !== genPreviewLoadSeq) return;
+        if (loadingEl) loadingEl.style.display = 'none';
+        if (statusIcon) statusIcon.textContent = '❌';
+        if (statusMsg) {
+            statusMsg.textContent = `Error cargando .GLB: ${err?.message || err}`;
+            statusMsg.style.color = '#f87171';
+        }
+    }
 }
 
 /**
@@ -346,6 +725,18 @@ function updateEditorStatusBadge() {
     const saveBtn = document.getElementById('devSaveToLibraryBtn');
     const saveAsNewBtn = document.getElementById('devSaveAsNewBtn');
     const nameInput = document.getElementById('devItemNameInput');
+
+    if (genCurrentKind === 'glb' && genCurrentGlbItem) {
+        const currentGlb = getUploadedModelsCatalog().find(m => m.id === genCurrentId) || genCurrentGlbItem;
+        const name = currentGlb?.name || nameInput?.value || 'Modelo GLB';
+        if (badge) {
+            badge.textContent = `GLB: ${name}`;
+            badge.style.background = 'rgba(20, 184, 166, 0.2)';
+            badge.style.borderColor = 'rgba(20, 184, 166, 0.55)';
+            badge.style.color = '#5eead4';
+        }
+        return;
+    }
 
     if (genCurrentId) {
         const customItems = getCustomItems();
@@ -375,6 +766,12 @@ function updateEditorStatusBadge() {
  * Limpia el editor para crear un nuevo modelo desde cero sin sobreescribir el anterior.
  */
 function startNewItemClean() {
+    genPreviewLoadSeq++;
+    const loadingEl = document.getElementById('devGenLoadingEl');
+    if (loadingEl) loadingEl.style.display = 'none';
+
+    genCurrentKind = 'custom';
+    genCurrentGlbItem = null;
     genCurrentId = null;
     genCurrentCode = `// Nuevo Objeto Three.js
 const group = new THREE.Group();
@@ -399,6 +796,7 @@ return group;`;
     if (socketSelect) socketSelect.value = 'rightHand';
     if (codeEditor) codeEditor.value = genCurrentCode;
 
+    switchStudioEditorMode('custom');
     compileAndPreviewCode(genCurrentCode);
     renderLibraryCards();
     updateEditorStatusBadge();
@@ -462,6 +860,7 @@ function compileAndPreviewCode(code) {
     }
 
     // Éxito: Retirar objeto previo y liberar GPU (geometrías, materiales, CanvasTexture)
+    disposePreviewMixer();
     if (genCurrentObject && genScene) {
         genScene.remove(genCurrentObject);
         disposeObject3D(genCurrentObject);
@@ -524,67 +923,112 @@ function applyWireframeMode(root, enabled) {
 }
 
 /**
- * Renderiza la cuadrícula de tarjetas de la biblioteca guardada.
- * Ahora TODA la tarjeta es clicable, y cuenta con botón de renombrado rápido ✏️.
+ * Renderiza la cuadrícula unificada de la biblioteca (Three.js + .GLB).
+ * Soporta filtro por tipo, buscador en tiempo real por nombre/archivo y renombrado rápido ✏️.
  */
 function renderLibraryCards() {
     const grid = document.getElementById('devLibraryCardsGrid');
+    const totalCountEl = document.getElementById('devLibraryTotalCount');
     if (!grid) return;
 
-    const items = getCustomItems();
-    if (items.length === 0) {
+    const customItems = getCustomItems().map((it) => ({
+        kind: 'custom',
+        id: it.id,
+        name: it.name || 'Modelo Three.js',
+        icon: it.icon || '📦',
+        socket: it.socket || 'rightHand',
+        subtitle: `Three.js · ${it.socket === 'leftHand' ? '🤚 Mano Izq.' : it.socket === 'back' ? '🎒 Espalda' : it.socket === 'head' ? '👑 Cabeza' : '✋ Mano Der.'}`,
+        sortTs: Number(it.updatedAt || 0),
+        searchStr: `${it.name || ''} ${it.category || ''} three.js`.toLowerCase(),
+        raw: it
+    }));
+
+    const glbItems = getUploadedModelsCatalog().map((m) => ({
+        kind: 'glb',
+        id: m.id,
+        name: m.name || m.filename?.replace(/\.[^/.]+$/, '').replace(/_/g, ' ') || 'Modelo GLB',
+        icon: m.icon || '🧊',
+        socket: m.socket || 'rightHand',
+        filename: m.filename || '',
+        subtitle: `GLB · ${m.filename || 'archivo.glb'}`,
+        sortTs: Number(m.uploadedAt || 0),
+        searchStr: `${m.name || ''} ${m.filename || ''} glb`.toLowerCase(),
+        raw: m
+    }));
+
+    const allUnified = [...glbItems, ...customItems].sort((a, b) => {
+        if (b.sortTs !== a.sortTs) return b.sortTs - a.sortTs;
+        return a.name.localeCompare(b.name);
+    });
+
+    const query = (genSearchQuery || '').trim().toLowerCase();
+    const filtered = allUnified.filter((entry) => {
+        if (genFilterType !== 'all' && entry.kind !== genFilterType) return false;
+        if (query && !entry.searchStr.includes(query)) return false;
+        return true;
+    });
+
+    if (totalCountEl) {
+        totalCountEl.textContent = (query || genFilterType !== 'all')
+            ? `(${filtered.length} de ${allUnified.length})`
+            : `(${allUnified.length})`;
+    }
+
+    if (allUnified.length === 0) {
         grid.innerHTML = `
-            <div style="grid-column: 1 / -1; text-align:center; padding:24px; color:rgba(255,255,255,0.4); font-size:0.85rem;">
-                No hay modelos guardados. ¡Pega código Three.js del chat o crea uno en blanco y haz clic en "Guardar en Biblioteca"!
+            <div style="grid-column: 1 / -1; text-align:center; padding:24px; color:rgba(255,255,255,0.45); font-size:0.85rem;">
+                No hay modelos guardados. Pega código Three.js o sube un archivo <strong>.GLB</strong> desde tu PC.
             </div>
         `;
         return;
     }
 
-    const socketLabels = {
-        rightHand: '✋ Mano Derecha',
-        leftHand: '🤚 Mano Izquierda',
-        back: '🎒 Espalda',
-        head: '👑 Cabeza'
-    };
+    if (filtered.length === 0) {
+        grid.innerHTML = `
+            <div style="grid-column: 1 / -1; text-align:center; padding:20px; color:rgba(255,255,255,0.5); font-size:0.84rem;">
+                Ningún modelo coincide con "${escapeHtml(genSearchQuery || (genFilterType === 'glb' ? 'GLB' : 'Three.js'))}".
+            </div>
+        `;
+        return;
+    }
 
     const nameCounts = new Map();
-    items.forEach(it => {
+    allUnified.forEach(it => {
         const key = (it.name || '').trim().toLowerCase();
         nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
     });
 
-    grid.innerHTML = items.map((item) => {
+    grid.innerHTML = filtered.map((item) => {
         const isCurrent = genCurrentId === item.id;
-        const socketText = socketLabels[item.socket] || item.socket;
         const nameKey = (item.name || '').trim().toLowerCase();
         const hasDupName = (nameCounts.get(nameKey) || 0) > 1;
-        const timeTag = item.updatedAt
-            ? new Date(item.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        const timeTag = item.sortTs
+            ? new Date(item.sortTs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             : '';
-        const dupBadge = hasDupName
-            ? `<span style="font-size:0.62rem;color:#fbbf24;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.4);padding:0 4px;border-radius:4px;margin-left:4px;">${timeTag || item.id.slice(-4)}</span>`
+        const dupTag = hasDupName
+            ? ` <span style="font-size:0.65rem;color:#fbbf24;font-weight:600;">· ${timeTag || item.id.slice(-4)}</span>`
             : '';
+
         return `
-            <div class="devLibCard ${isCurrent ? 'activeCard' : ''}" data-id="${item.id}" title="ID: ${escapeHtml(item.id)} · Clic para cargar este objeto en el editor y visor 3D">
+            <div class="devLibCard ${isCurrent ? 'activeCard' : ''} ${item.kind === 'glb' ? 'devLibCardGlb' : ''}" data-kind="${item.kind}" data-id="${escapeHtml(item.id)}" title="${escapeHtml(item.name)} · Clic para previsualizar en Visor 3D">
                 <div class="devLibCardTop">
-                    <span class="devLibIcon">${escapeHtml(item.icon || '📦')}</span>
+                    <span class="devLibIcon">${escapeHtml(item.icon)}</span>
                     <div class="devLibMeta">
                         <div class="devLibNameRow">
-                            <span class="devLibName" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}${dupBadge}</span>
-                            <button class="devRenameBtn renameCardBtn" data-id="${item.id}" title="Cambiar nombre de este objeto">✏️</button>
+                            <span class="devLibName" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}${dupTag}</span>
+                            <button class="devRenameBtn renameCardBtn" data-kind="${item.kind}" data-id="${escapeHtml(item.id)}" title="Cambiar nombre visible">✏️</button>
                         </div>
-                        <div class="devLibSocket">${socketText}</div>
+                        <div class="devLibSocket" title="${escapeHtml(item.subtitle)}">${escapeHtml(item.subtitle)}</div>
                     </div>
                 </div>
                 <div class="devLibActions">
-                    <button class="devSmallBtn loadCardBtn" data-id="${item.id}" title="Cargar este modelo en el editor y visor 3D">
-                        📝 Editar
+                    <button class="devSmallBtn loadCardBtn" data-kind="${item.kind}" data-id="${escapeHtml(item.id)}" title="${item.kind === 'glb' ? 'Previsualizar .GLB en el Visor 3D' : 'Cargar código en el editor y Visor 3D'}">
+                        ${item.kind === 'glb' ? '👁️ Ver' : '📝 Editar'}
                     </button>
-                    <button class="devSmallBtn testCardBtn" data-id="${item.id}" style="color:#34d399;" title="Probar acople en el Player en 3D">
+                    <button class="devSmallBtn testCardBtn" data-kind="${item.kind}" data-id="${escapeHtml(item.id)}" style="color:#34d399;" title="Probar acople en el Player en 3D">
                         🎒 Acoplar
                     </button>
-                    <button class="devSmallBtn delCardBtn" data-id="${item.id}" style="color:#f87171;" title="Eliminar de la biblioteca">
+                    <button class="devSmallBtn delCardBtn" data-kind="${item.kind}" data-id="${escapeHtml(item.id)}" style="color:#f87171;" title="Eliminar de la biblioteca">
                         🗑️
                     </button>
                 </div>
@@ -592,38 +1036,55 @@ function renderLibraryCards() {
         `;
     }).join('');
 
-    // 1. Clic en CUALQUIER PARTE de la tarjeta para cargar el objeto
+    const openEntry = (entry) => {
+        if (!entry) return;
+        if (entry.kind === 'glb') {
+            loadGlbIntoEditor(entry.raw);
+            showDevToast(`👁️ Previsualizando .GLB: "${entry.name}"`);
+        } else {
+            loadItemIntoEditor(entry.raw);
+            renderLibraryCards();
+            showDevToast(`Cargado: "${entry.name}"`);
+        }
+    };
+
+    // 1. Clic en tarjeta
     grid.querySelectorAll('.devLibCard').forEach(card => {
         card.onclick = (e) => {
             if (e.target.closest('button') || e.target.closest('input')) return;
             const id = card.getAttribute('data-id');
-            const target = items.find(i => i.id === id);
-            if (target) {
-                loadItemIntoEditor(target);
-                renderLibraryCards();
-                showDevToast(`Cargado: "${target.name}"`);
-            }
+            const kind = card.getAttribute('data-kind');
+            const target = filtered.find(i => i.id === id && i.kind === kind);
+            openEntry(target);
         };
     });
 
-    // 2. Renombrado rápido con icono de lápiz ✏️
+    // 2. Renombrado rápido ✏️
     grid.querySelectorAll('.renameCardBtn').forEach(btn => {
         btn.onclick = (e) => {
             e.stopPropagation();
             const id = btn.getAttribute('data-id');
-            const target = items.find(i => i.id === id);
+            const kind = btn.getAttribute('data-kind');
+            const target = filtered.find(i => i.id === id && i.kind === kind);
             if (!target) return;
 
             showDevModalDialog({
-                title: '✏️ Cambiar Nombre del Objeto 3D',
-                message: `Introduce el nuevo nombre para este modelo:`,
+                title: '✏️ Cambiar Nombre del Modelo 3D',
+                message: `Introduce el nuevo nombre visible para este modelo:`,
                 input: { value: target.name, placeholder: 'Nombre del objeto 3D...' },
                 confirmText: '💾 Guardar Nombre',
                 cancelText: 'Cancelar',
                 onConfirm: (newName) => {
                     if (newName && newName.trim() && newName.trim() !== target.name) {
                         const cleanName = newName.trim();
-                        updateCustomItemName(id, cleanName);
+                        if (target.kind === 'glb') {
+                            renameUploadedModel(id, cleanName);
+                            if (genCurrentGlbItem && genCurrentGlbItem.id === id) {
+                                genCurrentGlbItem = { ...genCurrentGlbItem, name: cleanName };
+                            }
+                        } else {
+                            updateCustomItemName(id, cleanName);
+                        }
                         if (genCurrentId === id) {
                             const nameInput = document.getElementById('devItemNameInput');
                             if (nameInput) nameInput.value = cleanName;
@@ -637,64 +1098,190 @@ function renderLibraryCards() {
         };
     });
 
-    // 3. Botón explícito Editar
+    // 3. Botón Ver / Editar
     grid.querySelectorAll('.loadCardBtn').forEach(btn => {
         btn.onclick = (e) => {
             e.stopPropagation();
             const id = btn.getAttribute('data-id');
-            const target = items.find(i => i.id === id);
-            if (target) {
-                loadItemIntoEditor(target);
-                renderLibraryCards();
-                showDevToast(`Cargado en editor: "${target.name}"`);
-            }
+            const kind = btn.getAttribute('data-kind');
+            const target = filtered.find(i => i.id === id && i.kind === kind);
+            openEntry(target);
         };
     });
 
-    // 4. Botón Acoplar al Player
+    // 4. Botón Acoplar al Player (funciona tanto para Three.js como para .GLB)
     grid.querySelectorAll('.testCardBtn').forEach(btn => {
         btn.onclick = (e) => {
             e.stopPropagation();
             const id = btn.getAttribute('data-id');
-            const target = items.find(i => i.id === id);
+            const kind = btn.getAttribute('data-kind');
+            const target = filtered.find(i => i.id === id && i.kind === kind);
             if (target) {
-                switchToEquipmentTabWithItem(target);
+                switchToEquipmentTabWithItem(target.raw);
             }
         };
     });
 
-    // 5. Botón Eliminar con confirmación visual garantizada
+    // 5. Botón Eliminar con comprobación de uso en el escenario
     grid.querySelectorAll('.delCardBtn').forEach(btn => {
         btn.onclick = (e) => {
             e.stopPropagation();
             const id = btn.getAttribute('data-id');
-            const target = items.find(i => i.id === id);
-            const name = target ? target.name : 'este objeto';
+            const kind = btn.getAttribute('data-kind');
+            const target = filtered.find(i => i.id === id && i.kind === kind);
+            if (!target) return;
 
-            showDevModalDialog({
-                title: '🗑️ Eliminar Objeto 3D',
-                message: `¿Estás seguro de que deseas eliminar permanentemente <strong>"${escapeHtml(name)}"</strong> de tu biblioteca?<br><br><span style="font-size:0.8rem;color:#fca5a5;">Esta acción eliminará el modelo de la biblioteca y de los archivos del servidor.</span>`,
-                confirmText: '🔴 Sí, Eliminar',
-                cancelText: 'Cancelar',
-                isDanger: true,
-                onConfirm: () => {
-                    deleteCustomItem(id);
-                    if (genCurrentId === id) {
-                        startNewItemClean();
-                    } else {
-                        renderLibraryCards();
-                    }
-                    showDevToast(`Objeto "${name}" eliminado de la biblioteca.`);
-                }
-            });
+            confirmAndDeleteStudioEntry(target);
         };
     });
+}
+
+function confirmAndDeleteStudioEntry(entry) {
+    if (!entry) return;
+    let sceneUsageWarning = '';
+    if (entry.kind === 'glb') {
+        const placed = getSavedWorldObjects();
+        const fname = (entry.filename || '').toLowerCase();
+        const normUrl = normalizeCustomModelUrl(entry.raw?.url || '');
+        const count = placed.filter((o) => {
+            if (!o) return false;
+            if (o.sourceId === entry.id) return true;
+            if (normUrl && normalizeCustomModelUrl(o.url || '') === normUrl) return true;
+            if (fname && String(o.url || '').toLowerCase().endsWith('/' + fname)) return true;
+            return false;
+        }).length;
+        if (count > 0) {
+            sceneUsageWarning = `<br><br><span style="font-size:0.8rem;color:#fbbf24;">⚠️ Aviso: este .GLB está colocado ${count} vez/veces actualmente en Modo Dios.</span>`;
+        }
+    }
+
+    showDevModalDialog({
+        title: entry.kind === 'glb' ? '🗑️ Eliminar Modelo .GLB' : '🗑️ Eliminar Objeto 3D',
+        message: `¿Estás seguro de que deseas eliminar permanentemente <strong>"${escapeHtml(entry.name)}"</strong> de tu biblioteca?${entry.kind === 'glb' ? '<br><br><span style="font-size:0.8rem;color:#fca5a5;">Se borrará de la biblioteca, caché local y de <code>public/assets/models/custom/</code>.</span>' : '<br><br><span style="font-size:0.8rem;color:#fca5a5;">Esta acción eliminará el modelo de la biblioteca y de los archivos del servidor.</span>'}${sceneUsageWarning}`,
+        confirmText: '🔴 Sí, Eliminar',
+        cancelText: 'Cancelar',
+        isDanger: true,
+        onConfirm: () => {
+            const wasActive = genCurrentId === entry.id;
+            if (entry.kind === 'glb') {
+                deleteUploadedModel(entry.id);
+            } else {
+                deleteCustomItem(entry.id);
+            }
+            if (wasActive) {
+                startNewItemClean();
+            } else {
+                renderLibraryCards();
+            }
+            showDevToast(`Modelo "${entry.name}" eliminado de la biblioteca.`);
+        }
+    });
+}
+
+/**
+ * Guarda cambios de nombre, icono y socket de un modelo .GLB en la biblioteca.
+ */
+function handleSaveGlbMeta() {
+    if (genCurrentKind !== 'glb' || !genCurrentGlbItem) return null;
+    const nameInput = document.getElementById('devItemNameInput');
+    const iconInput = document.getElementById('devItemIconInput');
+    const socketSelect = document.getElementById('devItemSocketSelect');
+
+    const cleanName = (nameInput?.value || '').trim() || genCurrentGlbItem.name || 'Modelo GLB';
+    const cleanIcon = (iconInput?.value || '').trim() || '🧊';
+    const cleanSocket = socketSelect?.value || 'rightHand';
+
+    const ok = renameUploadedModel(genCurrentGlbItem.id, cleanName, {
+        icon: cleanIcon,
+        socket: cleanSocket
+    });
+    if (ok) {
+        genCurrentGlbItem = {
+            ...genCurrentGlbItem,
+            name: cleanName,
+            icon: cleanIcon,
+            socket: cleanSocket
+        };
+        updateEditorStatusBadge();
+        renderLibraryCards();
+        showDevToast(`✅ Guardado "${cleanName}" en la biblioteca.`);
+        return genCurrentGlbItem;
+    }
+    return genCurrentGlbItem;
+}
+
+/**
+ * Sube un archivo .GLB / .GLTF desde el PC a disco + caché y lo abre en el Visor 3D Studio.
+ */
+async function uploadGlbFileToStudio(file, replaceTarget = null) {
+    if (!file) return;
+    const lowerName = (file.name || '').toLowerCase();
+    if (!lowerName.endsWith('.glb') && !lowerName.endsWith('.gltf')) {
+        showDevToast('⚠️ Selecciona un archivo válido con extensión .glb o .gltf.');
+        return;
+    }
+
+    const loadingEl = document.getElementById('devGenLoadingEl');
+    if (loadingEl) {
+        loadingEl.textContent = `Subiendo ${file.name}...`;
+        loadingEl.style.display = 'flex';
+    }
+    showDevToast(`⏳ Procesando "${file.name}"...`);
+
+    const defaultPrettyName = file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' ');
+    let finalModelUrl = '';
+    let finalFilename = file.name;
+
+    try {
+        const res = await uploadLocalModelToServer(file);
+        finalModelUrl = normalizeCustomModelUrl(res?.url || `./assets/models/custom/${res?.filename || file.name}`);
+        finalFilename = res?.filename || file.name;
+    } catch (err) {
+        console.warn('[Studio3D] Subida al servidor falló, usando Blob local:', err);
+        finalModelUrl = URL.createObjectURL(file);
+    }
+
+    const idToUse = replaceTarget?.id || `model_${finalFilename}`;
+    const entryInfo = {
+        id: idToUse,
+        filename: finalFilename,
+        name: replaceTarget?.name || defaultPrettyName,
+        icon: replaceTarget?.icon || '🧊',
+        socket: replaceTarget?.socket || 'rightHand',
+        size: file.size || replaceTarget?.size || 0,
+        url: finalModelUrl,
+        uploadedAt: Date.now()
+    };
+
+    registerUploadedModel(entryInfo);
+    const catalog = getUploadedModelsCatalog();
+    const registered = catalog.find(m => m.id === entryInfo.id || m.filename === entryInfo.filename) || entryInfo;
+
+    genSearchQuery = '';
+    const searchInput = document.getElementById('devLibrarySearchInput');
+    const clearBtn = document.getElementById('devLibrarySearchClearBtn');
+    if (searchInput) searchInput.value = '';
+    if (clearBtn) clearBtn.style.display = 'none';
+
+    if (genFilterType === 'custom') {
+        genFilterType = 'all';
+        document.querySelectorAll('.devLibFilterBtn').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-filter') === 'all');
+        });
+    }
+
+    await loadGlbIntoEditor(registered);
+    renderLibraryCards();
+    showDevToast(`✅ "${registered.name}" añadido y listo en la Biblioteca Única.`);
 }
 
 /**
  * Guarda o actualiza el modelo actual en la biblioteca persistente.
  */
 function handleSaveCurrentItem() {
+    if (genCurrentKind === 'glb') {
+        return handleSaveGlbMeta();
+    }
     const nameInput = document.getElementById('devItemNameInput');
     const iconInput = document.getElementById('devItemIconInput');
     const socketSelect = document.getElementById('devItemSocketSelect');
@@ -789,28 +1376,161 @@ function handleSaveAsNewItem() {
 }
 
 /**
- * Salta a la pestaña de acople del player y equipa inmediatamente este ítem.
+ * Salta a la pestaña de acople del player y equipa inmediatamente este ítem (Three.js o .GLB).
  */
 function switchToEquipmentTabWithItem(item) {
-    // 1. Guardar primero para asegurar persistencia
     const saved = item || handleSaveCurrentItem();
     if (!saved) return;
 
-    // 2. Guardar selección en sesión para que Acople 3D la tome
     sessionStorage.setItem('monteserin_pending_equip_item_id', saved.id);
 
-    // 3. Activar la pestaña de Acople 3D al Player
     const equipTabBtn = document.querySelector('.devTabBtn[data-tab="equipment"]');
     if (equipTabBtn) {
         equipTabBtn.click();
-        showDevToast(`Acoplando "${saved.name}" al modelo del Player...`);
+        showDevToast(`Acoplando "${saved.name || saved.filename}" al modelo del Player...`);
     }
 }
 
 /**
- * Configura los eventos del estudio 3D, editor de código y herramientas de cámara.
+ * Configura los eventos del estudio 3D, editor de código, subida .GLB, buscador y herramientas de cámara.
  */
 function setupGeneratorEvents() {
+    let pendingReplaceGlbTarget = null;
+    const glbFileInput = document.getElementById('devUploadGlbStudioInput');
+    const uploadGlbBtn = document.getElementById('devUploadGlbStudioBtn');
+    const quickUploadGlbBtn = document.getElementById('devLibQuickUploadGlbBtn');
+
+    if (uploadGlbBtn && glbFileInput) {
+        uploadGlbBtn.onclick = () => {
+            pendingReplaceGlbTarget = null;
+            glbFileInput.click();
+        };
+    }
+    if (quickUploadGlbBtn && glbFileInput) {
+        quickUploadGlbBtn.onclick = () => {
+            pendingReplaceGlbTarget = null;
+            glbFileInput.click();
+        };
+    }
+    if (glbFileInput) {
+        glbFileInput.onchange = async (e) => {
+            const file = e.target.files && e.target.files[0];
+            const targetToReplace = pendingReplaceGlbTarget;
+            pendingReplaceGlbTarget = null;
+            e.target.value = '';
+            if (!file) return;
+            await uploadGlbFileToStudio(file, targetToReplace);
+        };
+    }
+
+    // Acciones específicas de modelo .GLB seleccionado
+    const glbReplaceBtn = document.getElementById('devGlbReplaceBtn');
+    if (glbReplaceBtn && glbFileInput) {
+        glbReplaceBtn.onclick = () => {
+            if (!genCurrentGlbItem) return;
+            pendingReplaceGlbTarget = genCurrentGlbItem;
+            glbFileInput.click();
+        };
+    }
+
+    const glbDownloadBtn = document.getElementById('devGlbDownloadFileBtn');
+    if (glbDownloadBtn) {
+        glbDownloadBtn.onclick = async () => {
+            if (!genCurrentGlbItem) return;
+            const normUrl = normalizeCustomModelUrl(genCurrentGlbItem.url || `./assets/models/custom/${genCurrentGlbItem.filename}`);
+            const filename = genCurrentGlbItem.filename || `${genCurrentGlbItem.name || 'modelo'}.glb`;
+            try {
+                const cached = (normUrl ? await getGlbFromLocalCache(normUrl) : null) || await getGlbFromLocalCache(filename);
+                let blob;
+                if (cached instanceof ArrayBuffer) {
+                    blob = new Blob([cached], { type: 'model/gltf-binary' });
+                } else if (typeof cached === 'string') {
+                    const res = await fetch(cached);
+                    blob = await res.blob();
+                } else {
+                    const url = resolveVersionedAssetUrl(normUrl, genCurrentGlbItem.hash || Date.now()) || normUrl;
+                    const res = await fetch(url, { cache: 'no-store' });
+                    if (!res.ok) throw new Error('Archivo no accesible');
+                    blob = await res.blob();
+                }
+                const dlUrl = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = dlUrl;
+                a.download = filename;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(dlUrl), 1000);
+                showDevToast(`⬇️ Descargado ${filename}`);
+            } catch (err) {
+                showDevToast(`⚠️ No se pudo descargar ${filename}: ${err?.message || err}`);
+            }
+        };
+    }
+
+    const glbDeleteBtn = document.getElementById('devGlbDeleteFileBtn');
+    if (glbDeleteBtn) {
+        glbDeleteBtn.onclick = () => {
+            if (!genCurrentGlbItem) return;
+            confirmAndDeleteStudioEntry({
+                kind: 'glb',
+                id: genCurrentGlbItem.id,
+                name: genCurrentGlbItem.name || genCurrentGlbItem.filename || 'Modelo GLB',
+                filename: genCurrentGlbItem.filename || '',
+                raw: genCurrentGlbItem
+            });
+        };
+    }
+
+    const saveGlbMetaBtn = document.getElementById('devSaveGlbMetaBtn');
+    if (saveGlbMetaBtn) {
+        saveGlbMetaBtn.onclick = () => handleSaveGlbMeta();
+    }
+
+    const testGlbInEquipBtn = document.getElementById('devTestGlbInEquipBtn');
+    if (testGlbInEquipBtn) {
+        testGlbInEquipBtn.onclick = () => {
+            const updated = handleSaveGlbMeta();
+            if (updated) switchToEquipmentTabWithItem(updated);
+        };
+    }
+
+    // Buscador y filtros de la Biblioteca Única
+    const searchInput = document.getElementById('devLibrarySearchInput');
+    const searchClearBtn = document.getElementById('devLibrarySearchClearBtn');
+    if (searchInput) {
+        searchInput.oninput = () => {
+            genSearchQuery = searchInput.value || '';
+            if (searchClearBtn) searchClearBtn.style.display = genSearchQuery ? 'flex' : 'none';
+            renderLibraryCards();
+        };
+    }
+    if (searchClearBtn && searchInput) {
+        searchClearBtn.onclick = () => {
+            genSearchQuery = '';
+            searchInput.value = '';
+            searchClearBtn.style.display = 'none';
+            renderLibraryCards();
+            searchInput.focus();
+        };
+    }
+
+    document.querySelectorAll('.devLibFilterBtn').forEach((btn) => {
+        btn.onclick = () => {
+            genFilterType = btn.getAttribute('data-filter') || 'all';
+            document.querySelectorAll('.devLibFilterBtn').forEach((b) => {
+                b.classList.toggle('active', b === btn);
+            });
+            renderLibraryCards();
+        };
+    });
+
+    // Sincronización en vivo cuando otra pestaña añade o modifica modelos
+    if (genUploadedModelsListener) window.removeEventListener('uploadedModelsUpdated', genUploadedModelsListener);
+    if (genCustomItemsListener) window.removeEventListener('customItemsUpdated', genCustomItemsListener);
+    genUploadedModelsListener = () => renderLibraryCards();
+    genCustomItemsListener = () => renderLibraryCards();
+    window.addEventListener('uploadedModelsUpdated', genUploadedModelsListener);
+    window.addEventListener('customItemsUpdated', genCustomItemsListener);
+
     // 1. Pegar código Three.js r128 generado en el chat y compilar en 1 clic
     const pasteExtBtn = document.getElementById('devPasteExternalCodeBtn');
     if (pasteExtBtn) {
@@ -832,6 +1552,14 @@ function setupGeneratorEvents() {
                 showDevToast('⚠️ El texto pegado está vacío.');
                 return;
             }
+            genPreviewLoadSeq++;
+            const loadingEl = document.getElementById('devGenLoadingEl');
+            if (loadingEl) loadingEl.style.display = 'none';
+
+            genCurrentKind = 'custom';
+            genCurrentGlbItem = null;
+            switchStudioEditorMode('custom');
+
             const codeEditor = document.getElementById('devCodeEditor');
             const nameInput = document.getElementById('devItemNameInput');
             if (codeEditor) codeEditor.value = clean;
@@ -977,13 +1705,13 @@ function setupGeneratorEvents() {
 
     const animateBtn = document.getElementById('devToggleAnimateModelBtn');
     if (animateBtn) {
-        animateBtn.classList.toggle('activeCam', genAnimateModel);
-        animateBtn.textContent = genAnimateModel ? '⏸️ Animar' : '▶️ Animar';
+        syncAnimateButtonUI(genCurrentKind === 'custom' || genGlbClips.length > 0);
         animateBtn.onclick = () => {
             genAnimateModel = !genAnimateModel;
-            animateBtn.classList.toggle('activeCam', genAnimateModel);
-            animateBtn.textContent = genAnimateModel ? '⏸️ Animar' : '▶️ Animar';
+            genMixerLastTime = genAnimateModel ? performance.now() : null;
+            syncAnimateButtonUI(genCurrentKind === 'custom' || genGlbClips.length > 0);
             if (!genAnimateModel && genCurrentObject) {
+                if (genMixer) genMixer.setTime(0);
                 resetProceduralPreviewAnimation(genCurrentObject);
             }
         };
@@ -1021,7 +1749,10 @@ function setupGeneratorEvents() {
             }
             const wasWireframe = genWireframe;
             try {
-                if (genAnimateModel) resetProceduralPreviewAnimation(genCurrentObject);
+                if (genAnimateModel) {
+                    if (genMixer) genMixer.setTime(0);
+                    resetProceduralPreviewAnimation(genCurrentObject);
+                }
                 if (wasWireframe) applyWireframeMode(genCurrentObject, false);
                 const exporter = new GLTFExporter();
                 const rawName = (document.getElementById('devItemNameInput')?.value || 'modelo_3d').trim();
@@ -1042,7 +1773,7 @@ function setupGeneratorEvents() {
                         setTimeout(() => URL.revokeObjectURL(url), 1000);
                         showDevToast(`📦 Modelo exportado como ${a.download}`);
                     },
-                    { binary: true }
+                    { binary: true, animations: genGlbClips.length > 0 ? genGlbClips : [] }
                 );
             } catch (err) {
                 if (wasWireframe && genCurrentObject) applyWireframeMode(genCurrentObject, true);
@@ -1171,6 +1902,15 @@ function setupGeneratorEvents() {
  * Limpieza de recursos y bucle de render cuando se cierra o cambia de pestaña.
  */
 export function cleanupModelGeneratorDebugger() {
+    genPreviewLoadSeq++;
+    if (genUploadedModelsListener) {
+        window.removeEventListener('uploadedModelsUpdated', genUploadedModelsListener);
+        genUploadedModelsListener = null;
+    }
+    if (genCustomItemsListener) {
+        window.removeEventListener('customItemsUpdated', genCustomItemsListener);
+        genCustomItemsListener = null;
+    }
     if (genAnimationId) {
         cancelAnimationFrame(genAnimationId);
         genAnimationId = null;
@@ -1179,6 +1919,7 @@ export function cleanupModelGeneratorDebugger() {
         genResizeObserver.disconnect();
         genResizeObserver = null;
     }
+    disposePreviewMixer();
     if (genCurrentObject) {
         disposeObject3D(genCurrentObject);
         genCurrentObject = null;
@@ -1256,6 +1997,12 @@ function applyProceduralPreviewAnimation(root, t) {
     let idx = 0;
     root.traverse((node) => {
         idx++;
+        if (node.name === 'chestLidPivot' || node.name === 'boxLidPivot') {
+            const phase = (Math.sin(t * 1.9 - Math.PI * 0.5) + 1) * 0.5;
+            const eased = phase * phase * (3 - 2 * phase);
+            node.rotation.x = -1.78 * eased;
+            return;
+        }
         if (node.isLight) {
             if (node.userData._animBaseIntensity === undefined) {
                 node.userData._animBaseIntensity = node.intensity;
@@ -1283,6 +2030,9 @@ function applyProceduralPreviewAnimation(root, t) {
 
 function resetProceduralPreviewAnimation(root) {
     root.traverse((node) => {
+        if (node.name === 'chestLidPivot' || node.name === 'boxLidPivot') {
+            node.rotation.x = 0;
+        }
         if (node.isLight && node.userData._animBaseIntensity !== undefined) {
             node.intensity = node.userData._animBaseIntensity;
         }

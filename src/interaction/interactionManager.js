@@ -150,7 +150,9 @@ import {
 
 import {
     telerinMission3IntroDialogue,
-    telerinMission3WaitingDialogue
+    telerinMission3WaitingDialogue,
+    telerinMission3CompleteDialogue,
+    telerinGoToTeleronReminderDialogue
 } from '../dialogue/dialogues/telerinMission3.js';
 
 import { getNextNeutralDialogue }
@@ -830,18 +832,42 @@ export function tryInteraction(){
                     }
                 });
             } else if (gameState.quests?.mission_003 === 'active') {
-                if (gameState.flags?.openedColorChest || hasInventoryItem('humanEyeSchemeDoc')) {
+                if (
+                    (gameState.flags?.openedColorChest || hasInventoryItem('humanEyeSchemeDoc')) &&
+                    !gameState.flags?.deliveredTelerinChestDoc
+                ) {
+                    gameState.flags.deliveredTelerinChestDoc = true;
+                    gameState.flags.telerinSentToTeleron = true;
+                    gameState.quests.mission_003 = 'completed';
+                    completeObjective('openColorChest');
+                    completeObjective('deliverDocToTelerin');
+                    completeActiveMission();
+                    updateDiaryContent();
+                    saveMissionCheckpoint('mission_003_complete', {
+                        name: 'Misión 3: El Baúl de Telerín',
+                        safeLocation: {
+                            x: runtimeState.player ? runtimeState.player.position.x : gameState.player.x,
+                            y: runtimeState.player ? runtimeState.player.position.y : gameState.player.y,
+                            z: runtimeState.player ? runtimeState.player.position.z : gameState.player.z
+                        }
+                    });
+                    saveGame();
+
                     startDialogue({
-                        speaker: 'Telerín',
-                        portrait: './assets/ui/portraits/telerin.png',
-                        pages: [
-                            '¡Qué rapidez! Veo que ya has logrado abrir el baúl y llevas el documento «Comprensión del ojo miope» en tu Inventario.',
-                            'Dame un momento para organizar el tablón de anuncios y enseguida hacemos la entrega oficial.'
-                        ]
+                        ...telerinMission3CompleteDialogue,
+                        onComplete() {
+                            updateDiaryContent();
+                            saveGame();
+                        }
                     });
                 } else {
                     startDialogue(telerinMission3WaitingDialogue);
                 }
+            } else if (
+                gameState.flags?.telerinSentToTeleron &&
+                !gameState.flags?.talkedToTeleronAfterTelerin
+            ) {
+                startDialogue(telerinGoToTeleronReminderDialogue);
             } else {
                 const next = getNextNeutralDialogue('telerin');
                 if (next) {
@@ -857,9 +883,25 @@ export function tryInteraction(){
             if (!gameState.flags.metPanda) {
                 startDialogue(teleronBusyDialogue);
             } else {
+                const fulfilledTelerinErrand = Boolean(
+                    gameState.flags?.telerinSentToTeleron &&
+                    !gameState.flags?.talkedToTeleronAfterTelerin
+                );
+                if (fulfilledTelerinErrand) {
+                    gameState.flags.talkedToTeleronAfterTelerin = true;
+                    saveGame();
+                }
+
                 const next = getNextNeutralDialogue('teleron');
                 if (next) {
-                    startDialogue(next);
+                    startDialogue({
+                        ...next,
+                        onComplete() {
+                            if (fulfilledTelerinErrand) {
+                                saveGame();
+                            }
+                        }
+                    });
                 }
             }
 

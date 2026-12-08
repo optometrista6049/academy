@@ -9,7 +9,7 @@
 import { registryCatalog } from '../ui/registry/registryCatalog.js';
 import { equipItem, loadGLBEquipment } from '../player/playerEquipment.js';
 import { showDevModalDialog, escapeHtml } from './devModalDialog.js';
-import { showDevToast } from './devPanel.js';
+import { showDevToast, openDevPanelTab } from './devPanel.js';
 import { missions } from '../systems/missions/missionData.js';
 import {
     resolveVersionedAssetUrl,
@@ -443,16 +443,19 @@ export function renderAssetManagerTab(container) {
                 <div id="devCarnetStatus" class="devStatusMsg"></div>
             </div>
 
-            <!-- RANURA 4: MODELOS 3D .GLB / .GLTF -->
+            <!-- RANURA 4: MODELOS 3D .GLB / .GLTF (ESTADO REPO / GITHUB) -->
             <div class="devSlotCard">
                 <div class="devSlotHeader">
                     <div class="devSlotHeaderTop">
                         <span class="devSlotBadge">RANURA 4</span>
                         <span id="devGlbRepoBadge" class="devRepoSyncBadge repoOk">🟢 En repositorio</span>
                     </div>
-                    <h4 class="devSlotTitle">Modelos 3D (.GLB / .GLTF)</h4>
+                    <h4 class="devSlotTitle">Modelos 3D (.GLB / .GLTF) &bull; Sync GitHub</h4>
                 </div>
-                <p class="devSlotDesc">Sube un modelo a <code>public/assets/models/custom/</code> y acóplalo al Player para probarlo.</p>
+                <p class="devSlotDesc">Estado de sincronización de <code>public/assets/models/custom/</code> para GitHub y descarga individual. Para vista previa 3D y biblioteca única, abre el <strong>Estudio 3D</strong>.</p>
+                <button type="button" id="devOpenStudioFromAssetsBtn" class="devActionBtn" style="width:100%;background:#0f766e;border-color:#14b8a6;color:#ffffff;justify-content:center;" title="Abrir Estudio y Biblioteca 3D para previsualizar, buscar, subir o gestionar tus modelos .GLB">
+                    📚 Abrir en Estudio y Biblioteca 3D
+                </button>
                 <div class="devSlotInputs">
                     <select id="devGlbSocketSelect" class="devSelect">
                         <option value="rightHand">Mano Derecha (rightHand)</option>
@@ -1055,6 +1058,9 @@ function setupUnifiedAssetManager() {
                         </div>
                     </div>
                     <div class="devPdfItemActions">
+                        <button type="button" class="devPdfMiniBtn devGlbStudioPreviewBtn" data-id="${escapeHtml(m.id)}" data-filename="${escapeHtml(m.filename)}" title="Previsualizar en Visor 3D Studio">
+                            👁️
+                        </button>
                         <button type="button" class="devPdfMiniBtn devGlbEquipBtn" data-filename="${escapeHtml(m.filename)}" title="Acoplar al Player en el socket elegido">
                             🎒
                         </button>
@@ -1068,6 +1074,14 @@ function setupUnifiedAssetManager() {
                 </div>
             `;
         }).join('');
+
+        glbModelsListEl.querySelectorAll('.devGlbStudioPreviewBtn').forEach((btn) => {
+            btn.onclick = () => {
+                const id = btn.getAttribute('data-id') || btn.getAttribute('data-filename');
+                if (id) sessionStorage.setItem('monteserin_studio_preview_glb_id', id);
+                openDevPanelTab('modelGenerator');
+            };
+        });
 
         glbModelsListEl.querySelectorAll('.devGlbEquipBtn').forEach((btn) => {
             btn.onclick = async () => {
@@ -1196,6 +1210,11 @@ function setupUnifiedAssetManager() {
                 }
             );
         };
+    }
+
+    const openStudioFromAssetsBtn = container.querySelector('#devOpenStudioFromAssetsBtn');
+    if (openStudioFromAssetsBtn) {
+        openStudioFromAssetsBtn.onclick = () => openDevPanelTab('modelGenerator');
     }
 
     // ======================================================

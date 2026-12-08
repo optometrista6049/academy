@@ -106,7 +106,7 @@ const flyKeys = {
 
 // Herramientas y modo de edición
 let currentTool = 'place'; // 'place' | 'select' | 'fly'
-let activeCatalogTab = 'library'; // 'library' | 'system' | 'customGlb'
+let activeCatalogTab = 'library'; // 'library' | 'system'
 let selectedCatalogItem = null;
 let currentRotationY = 0;
 let currentScale = 1.0;
@@ -677,7 +677,7 @@ async function refreshUploadedModelsStatus() {
             modelAvailabilityMap.set(m.id, res.status);
             if (res.url) modelAvailabilityMap.set(res.url, res.status);
         }
-        if (isGodModeActive && activeCatalogTab === 'customGlb' && catalogWindowPanel) {
+        if (isGodModeActive && activeCatalogTab === 'library' && catalogWindowPanel) {
             updateCatalogGridContent();
         }
     } finally {
@@ -898,7 +898,7 @@ async function setSelectedItem(itemDesc) {
             modelAvailabilityMap.set(resolvedDesc.sourceId || resolvedDesc.url, 'missing');
             selectedCatalogItem = null;
             updateHUDActiveItemBadge();
-            if (activeCatalogTab === 'customGlb' && catalogWindowPanel) {
+            if (activeCatalogTab === 'library' && catalogWindowPanel) {
                 updateCatalogGridContent();
             }
             showDevToast(`⚠️ Falta el archivo .GLB de "${resolvedDesc.name}". Pulsa "📁 Cargar .GLB del PC" para volver a subirlo.`, 4500);
@@ -1737,31 +1737,80 @@ function renderCatalogItemsHTML(customItems, uploadedModels, searchQuery = '') {
     const q = (searchQuery || '').trim().toLowerCase();
 
     if (activeCatalogTab === 'library') {
-        const filtered = q
-            ? customItems.filter(it => (it.name || '').toLowerCase().includes(q) || (it.category || '').toLowerCase().includes(q))
-            : customItems;
+        const unified = [
+            ...uploadedModels.map((m) => ({
+                kind: 'glb',
+                id: m.id,
+                name: m.name || m.filename?.replace(/\.[^/.]+$/, '').replace(/_/g, ' ') || 'Modelo GLB',
+                icon: m.icon || '🧊',
+                sortTs: Number(m.uploadedAt || 0),
+                searchStr: `${m.name || ''} ${m.filename || ''} glb`.toLowerCase(),
+                raw: m
+            })),
+            ...customItems.map((it) => ({
+                kind: 'custom',
+                id: it.id,
+                name: it.name || 'Modelo Three.js',
+                icon: it.icon || '📦',
+                sortTs: Number(it.updatedAt || 0),
+                searchStr: `${it.name || ''} ${it.category || ''} three.js`.toLowerCase(),
+                raw: it
+            }))
+        ].sort((a, b) => {
+            if (b.sortTs !== a.sortTs) return b.sortTs - a.sortTs;
+            return a.name.localeCompare(b.name);
+        });
+
+        const filtered = q ? unified.filter(it => it.searchStr.includes(q)) : unified;
 
         if (filtered.length === 0) {
-            return `<div class="godEmptyMsg" style="grid-column:1 / -1;">${q ? 'Ningún modelo Three.js coincide con tu búsqueda.' : 'No hay objetos en la biblioteca aún. Puedes crearlos en la pestaña "Generador 3D".'}</div>`;
+            return `<div class="godEmptyMsg" style="grid-column:1 / -1;">${q ? 'Ningún modelo 3D coincide con tu búsqueda.' : 'No hay modelos en la biblioteca aún. Sube un .GLB o crea uno en "Estudio y Biblioteca 3D".'}</div>`;
         }
 
         const nameCounts = new Map();
-        customItems.forEach(it => {
+        unified.forEach(it => {
             const key = (it.name || '').trim().toLowerCase();
             nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
         });
 
-        return filtered.map(item => {
-            const nameKey = (item.name || '').trim().toLowerCase();
+        return filtered.map((entry) => {
+            if (entry.kind === 'glb') {
+                const item = entry.raw;
+                const normUrl = normalizeCustomModelUrl(item.url);
+                const status = modelAvailabilityMap.get(item.id) || modelAvailabilityMap.get(normUrl) || 'checking';
+                let statusText = '<span style="color:#94a3b8;">⏳ Comprobando</span>';
+                if (status === 'server') {
+                    statusText = '<span style="color:#34d399;font-weight:700;" title="Disponible en servidor y listo para GitHub">🟢 Listo</span>';
+                } else if (status === 'cache') {
+                    statusText = '<span style="color:#fbbf24;font-weight:700;" title="Disponible en caché local del navegador">🟡 Caché</span>';
+                } else if (status === 'missing') {
+                    statusText = '<span style="color:#f87171;font-weight:800;" title="Falta el archivo físico .GLB. Haz clic para resubir desde tu PC">🔴 Resubir</span>';
+                }
+                return `
+                    <div class="godItemCardWrap" style="position:relative;display:flex;">
+                        <button class="godCatalogGridCard godItemCard ${selectedCatalogItem?.sourceId === item.id ? 'active' : ''}" data-source="glb" data-id="${escapeHtml(item.id)}" data-url="${normUrl}" data-status="${status}" style="${status === 'missing' ? 'border-color:rgba(248,113,113,0.55);' : ''}" title="${escapeHtml(entry.name)} (${escapeHtml(item.filename || 'archivo.glb')})">
+                            <span class="godItemIcon">${escapeHtml(entry.icon)}</span>
+                            <span class="godCatalogCardBody">
+                                <span class="godCatalogCardTitle godItemLabel">${escapeHtml(entry.name)}</span>
+                                <span class="godCatalogCardMeta">GLB &bull; ${statusText}</span>
+                            </span>
+                        </button>
+                        <button class="godDeleteUploadedCardBtn" data-id="${escapeHtml(item.id)}" title="Eliminar .GLB de la biblioteca" style="position:absolute;top:-5px;right:-5px;width:17px;height:17px;border-radius:50%;border:1px solid rgba(255,255,255,0.25);background:#7f1d1d;color:#fecaca;font-size:10px;line-height:14px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2;">×</button>
+                    </div>
+                `;
+            }
+
+            const item = entry.raw;
+            const nameKey = (entry.name || '').trim().toLowerCase();
             const isDup = (nameCounts.get(nameKey) || 0) > 1;
             const metaText = item.updatedAt
-                ? `${isDup ? '🕒 ' : ''}${formatShortItemDate(item.updatedAt)}`
-                : (item.category || 'Preset');
+                ? `3D · ${formatShortItemDate(item.updatedAt)}`
+                : `3D · ${item.category || 'Preset'}`;
             return `
-                <button class="godCatalogGridCard godItemCard ${selectedCatalogItem?.sourceId === item.id ? 'active' : ''}" data-source="custom" data-id="${item.id}" title="${escapeHtml(item.name)} · ID: ${escapeHtml(item.id)} (${formatShortItemDate(item.updatedAt)})">
-                    <span class="godItemIcon">${item.icon || '📦'}</span>
+                <button class="godCatalogGridCard godItemCard ${selectedCatalogItem?.sourceId === item.id ? 'active' : ''}" data-source="custom" data-id="${escapeHtml(item.id)}" title="${escapeHtml(entry.name)} · ID: ${escapeHtml(item.id)} (${formatShortItemDate(item.updatedAt)})">
+                    <span class="godItemIcon">${escapeHtml(entry.icon)}</span>
                     <span class="godCatalogCardBody">
-                        <span class="godCatalogCardTitle godItemLabel">${escapeHtml(item.name)}</span>
+                        <span class="godCatalogCardTitle godItemLabel">${escapeHtml(entry.name)}</span>
                         <span class="godCatalogCardMeta" style="${isDup ? 'color:#fbbf24;font-weight:700;' : ''}">${escapeHtml(metaText)}</span>
                     </span>
                 </button>
@@ -1787,40 +1836,6 @@ function renderCatalogItemsHTML(customItems, uploadedModels, searchQuery = '') {
                 </span>
             </button>
         `).join('');
-    }
-
-    if (activeCatalogTab === 'customGlb') {
-        const filtered = q
-            ? uploadedModels.filter(it => ((it.name || it.filename || '')).toLowerCase().includes(q))
-            : uploadedModels;
-
-        if (filtered.length === 0) {
-            return `<div class="godEmptyMsg" style="grid-column:1 / -1;">${q ? 'Ningún modelo .GLB coincide con tu búsqueda.' : 'Aún no has subido modelos .GLB de tu PC. Usa el botón "Cargar .GLB del PC".'}</div>`;
-        }
-        return filtered.map(item => {
-            const normUrl = normalizeCustomModelUrl(item.url);
-            const status = modelAvailabilityMap.get(item.id) || modelAvailabilityMap.get(normUrl) || 'checking';
-            let statusBadge = '<span style="color:#94a3b8;">⏳ Comprobando</span>';
-            if (status === 'server') {
-                statusBadge = '<span style="color:#34d399;font-weight:700;" title="Disponible en servidor y listo para GitHub">🟢 Listo</span>';
-            } else if (status === 'cache') {
-                statusBadge = '<span style="color:#fbbf24;font-weight:700;" title="Disponible en caché local del navegador">🟡 Caché</span>';
-            } else if (status === 'missing') {
-                statusBadge = '<span style="color:#f87171;font-weight:800;" title="Falta el archivo físico .GLB. Haz clic para resubir desde tu PC">🔴 Resubir</span>';
-            }
-            return `
-                <div class="godItemCardWrap" style="position:relative;display:flex;">
-                    <button class="godCatalogGridCard godItemCard ${selectedCatalogItem?.sourceId === item.id ? 'active' : ''}" data-source="glb" data-id="${item.id}" data-url="${normUrl}" data-status="${status}" style="${status === 'missing' ? 'border-color:rgba(248,113,113,0.55);' : ''}" title="${escapeHtml(item.name || item.filename)}">
-                        <span class="godItemIcon">🎨</span>
-                        <span class="godCatalogCardBody">
-                            <span class="godCatalogCardTitle godItemLabel">${escapeHtml(item.name || item.filename)}</span>
-                            <span class="godCatalogCardMeta">${statusBadge}</span>
-                        </span>
-                    </button>
-                    <button class="godDeleteUploadedCardBtn" data-id="${item.id}" title="Quitar tarjeta del catálogo" style="position:absolute;top:-5px;right:-5px;width:17px;height:17px;border-radius:50%;border:1px solid rgba(255,255,255,0.25);background:#7f1d1d;color:#fecaca;font-size:10px;line-height:14px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2;">×</button>
-                </div>
-            `;
-        }).join('');
     }
 
     return '';
@@ -1857,25 +1872,21 @@ function updateCatalogWindowHeaderAndTabs() {
     if (!catalogWindowPanel) return;
     const customItems = getCustomItems();
     const uploadedModels = getUploadedModelsCatalog();
-    const totalCount = customItems.length + SYSTEM_CATALOG_ITEMS.length + uploadedModels.length;
+    const unifiedCount = customItems.length + uploadedModels.length;
+    const totalCount = unifiedCount + SYSTEM_CATALOG_ITEMS.length;
 
     const countEl = catalogWindowPanel.querySelector('#godCatalogTitleCount');
     if (countEl) countEl.textContent = `(${totalCount})`;
 
     const tabLib = catalogWindowPanel.querySelector('.godCatTabBtn[data-cattab="library"]');
     if (tabLib) {
-        tabLib.textContent = `✨ Biblioteca Three.js (${customItems.length})`;
+        tabLib.textContent = `🎨 Biblioteca 3D (${unifiedCount})`;
         tabLib.classList.toggle('active', activeCatalogTab === 'library');
     }
     const tabSys = catalogWindowPanel.querySelector('.godCatTabBtn[data-cattab="system"]');
     if (tabSys) {
         tabSys.textContent = `📦 Sistema (${SYSTEM_CATALOG_ITEMS.length})`;
         tabSys.classList.toggle('active', activeCatalogTab === 'system');
-    }
-    const tabGlb = catalogWindowPanel.querySelector('.godCatTabBtn[data-cattab="customGlb"]');
-    if (tabGlb) {
-        tabGlb.textContent = `📁 Modelos PC (${uploadedModels.length})`;
-        tabGlb.classList.toggle('active', activeCatalogTab === 'customGlb');
     }
 }
 
@@ -1894,7 +1905,8 @@ function renderCatalogWindowContent() {
 
     const customItems = getCustomItems();
     const uploadedModels = getUploadedModelsCatalog();
-    const totalCount = customItems.length + SYSTEM_CATALOG_ITEMS.length + uploadedModels.length;
+    const unifiedCount = customItems.length + uploadedModels.length;
+    const totalCount = unifiedCount + SYSTEM_CATALOG_ITEMS.length;
 
     catalogWindowPanel.innerHTML = `
         <div id="godCatalogDragHandle" style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(212,175,55,0.3);padding-bottom:6px;gap:8px;" title="Arrastra para mover libremente · Doble clic para restablecer posición">
@@ -1913,7 +1925,7 @@ function renderCatalogWindowContent() {
 
         <div class="godCatalogSearchRow">
             <div class="godCatalogSearchWrap">
-                <input type="text" id="godCatalogSearchInput" class="godCatalogSearchInput" value="${escapeHtml(catalogSearchQuery)}" placeholder="🔍 Buscar modelo por nombre..." autocomplete="off" />
+                <input type="text" id="godCatalogSearchInput" class="godCatalogSearchInput" value="${escapeHtml(catalogSearchQuery)}" placeholder="🔍 Buscar modelo o .GLB..." autocomplete="off" />
                 ${catalogSearchQuery ? `<button id="godCatalogSearchClearBtn" class="godCatalogSearchClearBtn" title="Limpiar búsqueda">✕</button>` : ''}
             </div>
             <button id="godCatalogUploadGlbBtn" class="godUploadBtn" style="padding:5px 9px;font-size:0.72rem;white-space:nowrap;" title="Subir un modelo .glb / .gltf desde tu PC">
@@ -1923,13 +1935,10 @@ function renderCatalogWindowContent() {
 
         <div class="godCatalogTabs">
             <button class="godCatTabBtn ${activeCatalogTab === 'library' ? 'active' : ''}" data-cattab="library">
-                ✨ Biblioteca Three.js (${customItems.length})
+                🎨 Biblioteca 3D (${unifiedCount})
             </button>
             <button class="godCatTabBtn ${activeCatalogTab === 'system' ? 'active' : ''}" data-cattab="system">
                 📦 Sistema (${SYSTEM_CATALOG_ITEMS.length})
-            </button>
-            <button class="godCatTabBtn ${activeCatalogTab === 'customGlb' ? 'active' : ''}" data-cattab="customGlb">
-                📁 Modelos PC (${uploadedModels.length})
             </button>
         </div>
 
@@ -2030,7 +2039,7 @@ function renderCatalogWindowContent() {
             activeCatalogTab = btn.getAttribute('data-cattab');
             updateCatalogWindowHeaderAndTabs();
             updateCatalogGridContent();
-            if (activeCatalogTab === 'customGlb') {
+            if (activeCatalogTab === 'library') {
                 refreshUploadedModelsStatus();
             }
         };
@@ -3157,15 +3166,15 @@ function setupHUDEvents() {
                 modelAvailabilityMap.set(newModelInfo.id, 'server');
                 modelAvailabilityMap.set(modelUrl, 'server');
 
-                // 3. Cambiar a pestaña de subidos y seleccionar
-                activeCatalogTab = 'customGlb';
+                // 3. Cambiar a Biblioteca 3D unificada y seleccionar
+                activeCatalogTab = 'library';
                 isCatalogOpen = true;
                 currentTool = 'place';
                 await setSelectedItem({
                     source: 'glb',
                     sourceId: newModelInfo.id,
                     name: newModelInfo.name,
-                    icon: '🎨',
+                    icon: '🧊',
                     url: modelUrl
                 });
                 renderHUDContent();
@@ -3186,14 +3195,14 @@ function setupHUDEvents() {
                 modelAvailabilityMap.set(localModelInfo.id, 'cache');
                 modelAvailabilityMap.set(blobUrl, 'cache');
 
-                activeCatalogTab = 'customGlb';
+                activeCatalogTab = 'library';
                 isCatalogOpen = true;
                 currentTool = 'place';
                 await setSelectedItem({
                     source: 'glb',
                     sourceId: localModelInfo.id,
                     name: localModelInfo.name,
-                    icon: '🎨',
+                    icon: '🧊',
                     url: blobUrl
                 });
                 renderHUDContent();
@@ -3315,6 +3324,12 @@ async function onCustomItemsUpdatedInGodMode() {
     renderHUDContent();
 }
 
+async function onUploadedModelsUpdatedInGodMode() {
+    if (!isGodModeActive) return;
+    await refreshUploadedModelsStatus();
+    renderHUDContent();
+}
+
 /**
  * Conecta los listeners del teclado y del ratón para el vuelo libre y colocación.
  */
@@ -3327,6 +3342,7 @@ function bindGodModeEvents() {
     window.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('resize', onGodModeWindowResize);
     window.addEventListener('customItemsUpdated', onCustomItemsUpdatedInGodMode);
+    window.addEventListener('uploadedModelsUpdated', onUploadedModelsUpdatedInGodMode);
 }
 
 function unbindGodModeEvents() {
@@ -3338,6 +3354,7 @@ function unbindGodModeEvents() {
     window.removeEventListener('contextmenu', onContextMenu);
     window.removeEventListener('resize', onGodModeWindowResize);
     window.removeEventListener('customItemsUpdated', onCustomItemsUpdatedInGodMode);
+    window.removeEventListener('uploadedModelsUpdated', onUploadedModelsUpdatedInGodMode);
 }
 
 function onKeyDown(e) {

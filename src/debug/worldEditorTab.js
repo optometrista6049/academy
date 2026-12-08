@@ -112,17 +112,20 @@ export function renderWorldEditorTab(container) {
                 </div>
             </div>
 
-            <!-- SECCIÓN SUBIR MODELOS 3D DESDE EL PC -->
+            <!-- SECCIÓN BIBLIOTECA ÚNICA 3D Y SUBIDA RÁPIDA .GLB -->
             <div class="devWorldSection">
                 <div class="devWorldSectionHeader">
                     <div>
-                        <h4 class="devWorldSectionTitle">📁 Cargar Modelos 3D (.GLB / .GLTF) desde el Ordenador</h4>
-                        <p class="devWorldSectionDesc">Sube tus propios archivos 3D para incorporarlos de inmediato al mundo del juego sin necesidad de tocar código.</p>
+                        <h4 class="devWorldSectionTitle">📚 Biblioteca Única 3D (.GLB y Three.js)</h4>
+                        <p class="devWorldSectionDesc">Todos tus modelos (.GLB del PC, modelos creados en el chat y presets Three.js) se unifican en <strong>Estudio y Biblioteca 3D</strong> y aparecen en <strong>Modo Dios</strong>.</p>
                     </div>
-                    <div style="display:flex;gap:8px;">
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button id="devWorldOpenStudioBtn" class="devWorldActionBtn" style="background:#0f766e;border-color:#14b8a6;color:#ffffff;">
+                            📚 Abrir Biblioteca Única 3D
+                        </button>
                         <input type="file" id="devTabGlbFileInput" accept=".glb,.gltf" style="display:none;" />
                         <button id="devTabUploadGlbBtn" class="devWorldActionBtn primary">
-                            ⬆️ Seleccionar Archivo .GLB
+                            ⬆️ + .GLB del PC
                         </button>
                     </div>
                 </div>
@@ -212,23 +215,26 @@ function renderUploadedModelsListHTML(models) {
     if (!models || models.length === 0) {
         return `
             <div class="devWorldEmptyBox">
-                <span>📁 No hay modelos subidos desde el ordenador todavía. Pulsa "Seleccionar Archivo .GLB" arriba para cargar uno.</span>
+                <span>📁 No hay modelos .GLB en la biblioteca todavía. Pulsa "⬆️ + .GLB del PC" o abre "📚 Biblioteca Única 3D".</span>
             </div>
         `;
     }
 
     return models.map(m => `
-        <div class="devUploadedCard" data-id="${m.id}">
-            <div class="devUploadedIcon">🎨</div>
+        <div class="devUploadedCard" data-id="${escapeHtml(m.id)}">
+            <div class="devUploadedIcon">${escapeHtml(m.icon || '🧊')}</div>
             <div class="devUploadedMeta">
                 <span class="devUploadedName" title="${escapeHtml(m.filename)}">${escapeHtml(m.name || m.filename)}</span>
-                <span class="devUploadedUrl">${escapeHtml(m.url || 'local')}</span>
+                <span class="devUploadedUrl">${escapeHtml(m.filename || m.url || 'local')}</span>
             </div>
             <div class="devUploadedActions">
-                <button class="devMiniActionBtn devPlantUploadedBtn" data-id="${m.id}" data-url="${m.url}" data-name="${escapeHtml(m.name || m.filename)}">
-                    🌱 Colocar en Modo Dios
+                <button class="devMiniActionBtn devPreviewUploadedStudioBtn" data-id="${escapeHtml(m.id)}" title="Previsualizar y gestionar en Estudio 3D">
+                    👁️ Ver
                 </button>
-                <button class="devMiniActionBtn danger devDeleteUploadedBtn" data-id="${m.id}" title="Eliminar del catálogo">
+                <button class="devMiniActionBtn devPlantUploadedBtn" data-id="${escapeHtml(m.id)}" data-url="${escapeHtml(m.url)}" data-name="${escapeHtml(m.name || m.filename)}">
+                    🌱 Colocar
+                </button>
+                <button class="devMiniActionBtn danger devDeleteUploadedBtn" data-id="${escapeHtml(m.id)}" title="Eliminar de la biblioteca">
                     ✕
                 </button>
             </div>
@@ -364,6 +370,11 @@ function setupWorldEditorEvents(container) {
         };
     }
 
+    const worldOpenStudioBtn = container.querySelector('#devWorldOpenStudioBtn');
+    if (worldOpenStudioBtn) {
+        worldOpenStudioBtn.onclick = () => openDevPanelTab('modelGenerator');
+    }
+
     // 2. Subida de archivo .GLB desde el PC
     const fileInput = container.querySelector('#devTabGlbFileInput');
     const uploadBtn = container.querySelector('#devTabUploadGlbBtn');
@@ -380,14 +391,15 @@ function setupWorldEditorEvents(container) {
                 const modelUrl = serverRes.url;
 
                 registerUploadedModel({
-                    id: `uploaded_${Date.now()}`,
-                    filename: file.name,
-                    name: file.name.replace(/\.[^/.]+$/, ''),
+                    id: `model_${serverRes.filename || file.name}`,
+                    filename: serverRes.filename || file.name,
+                    name: file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
+                    icon: '🧊',
                     url: modelUrl,
                     uploadedAt: Date.now()
                 });
 
-                showDevToast(`✅ Modelo "${file.name}" registrado con éxito`);
+                showDevToast(`✅ Modelo "${file.name}" guardado en la Biblioteca Única`);
                 renderWorldEditorTab(container);
             } catch (err) {
                 console.warn('[WorldEditorTab] Error al subir al servidor, usando fallback Blob:', err);
@@ -395,7 +407,8 @@ function setupWorldEditorEvents(container) {
                 registerUploadedModel({
                     id: `blob_${Date.now()}`,
                     filename: file.name,
-                    name: file.name.replace(/\.[^/.]+$/, ''),
+                    name: file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
+                    icon: '🧊',
                     url: blobUrl,
                     uploadedAt: Date.now()
                 });
@@ -405,7 +418,15 @@ function setupWorldEditorEvents(container) {
         };
     }
 
-    // 3. Acciones de modelos subidos (Colocar / Eliminar)
+    // 3. Acciones de modelos subidos (Ver en Studio / Colocar / Eliminar)
+    container.querySelectorAll('.devPreviewUploadedStudioBtn').forEach(btn => {
+        btn.onclick = () => {
+            const id = btn.getAttribute('data-id');
+            if (id) sessionStorage.setItem('monteserin_studio_preview_glb_id', id);
+            openDevPanelTab('modelGenerator');
+        };
+    });
+
     container.querySelectorAll('.devPlantUploadedBtn').forEach(btn => {
         btn.onclick = () => {
             const url = btn.getAttribute('data-url');

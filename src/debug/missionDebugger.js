@@ -67,6 +67,8 @@ function resetBaseStateForPreset() {
     gameState.flags.talkedToTelerinForM3 = false;
     gameState.flags.openedColorChest = false;
     gameState.flags.deliveredTelerinChestDoc = false;
+    gameState.flags.telerinSentToTeleron = false;
+    gameState.flags.talkedToTeleronAfterTelerin = false;
     gameState.flags.telerinBoardUnlocked = false;
     gameState.flags.collectedMicrochips = [];
     gameState.flags.batterySystemUnlocked = false;

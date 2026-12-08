@@ -6564,6 +6564,133 @@ body.registry-open .devSuiteTriggerBtn,
     border-color:#d4af37 !important;
 }
 
+/* BUSCADOR, FILTROS Y PANEL .GLB EN ESTUDIO Y BIBLIOTECA 3D */
+.devLibrarySearchRow{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    flex-wrap:wrap;
+}
+
+.devLibrarySearchWrap{
+    position:relative;
+    flex:1;
+    min-width:180px;
+    display:flex;
+    align-items:center;
+}
+
+.devLibrarySearchInput{
+    width:100%;
+    background:rgba(0, 0, 0, 0.55);
+    border:1px solid rgba(212, 175, 55, 0.35);
+    border-radius:7px;
+    color:#fff8e7;
+    font-size:0.76rem;
+    padding:5px 26px 5px 10px;
+    outline:none;
+}
+
+.devLibrarySearchInput:focus{
+    border-color:#ffd54f;
+    box-shadow:0 0 0 2px rgba(212, 175, 55, 0.18);
+}
+
+.devLibrarySearchClearBtn{
+    position:absolute;
+    right:6px;
+    background:transparent;
+    border:none;
+    color:#94a3b8;
+    font-size:0.8rem;
+    cursor:pointer;
+    padding:0 4px;
+    line-height:1;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+}
+
+.devLibrarySearchClearBtn:hover{
+    color:#ffffff;
+}
+
+.devLibraryFilterPills{
+    display:flex;
+    align-items:center;
+    gap:4px;
+    flex-shrink:0;
+}
+
+.devLibFilterBtn{
+    background:rgba(20, 28, 22, 0.85);
+    border:1px solid rgba(212, 175, 55, 0.28);
+    border-radius:6px;
+    color:rgba(255, 248, 231, 0.72);
+    font-size:0.72rem;
+    font-weight:700;
+    padding:4px 9px;
+    cursor:pointer;
+    white-space:nowrap;
+    transition:background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.devLibFilterBtn:hover{
+    border-color:rgba(212, 175, 55, 0.65);
+    color:#fff8e7;
+}
+
+.devLibFilterBtn.active{
+    background:rgba(212, 175, 55, 0.22);
+    border-color:#d4af37;
+    color:#ffd54f;
+}
+
+.devLibCardGlb{
+    border-color:rgba(20, 184, 166, 0.28);
+}
+
+.devLibCardGlb:hover{
+    border-color:rgba(20, 184, 166, 0.65);
+}
+
+.devGlbInfoCard{
+    margin-top:14px;
+    background:rgba(15, 24, 20, 0.85);
+    border:1px solid rgba(20, 184, 166, 0.35);
+    border-radius:9px;
+    padding:10px 12px;
+}
+
+.devGlbFileMeta{
+    display:flex;
+    flex-direction:column;
+    gap:5px;
+    font-size:0.75rem;
+    color:#cbd5e1;
+    margin-bottom:10px;
+    word-break:break-word;
+}
+
+.devGlbFileMeta code{
+    background:rgba(0, 0, 0, 0.45);
+    padding:1px 5px;
+    border-radius:4px;
+    color:#5eead4;
+    font-size:0.72rem;
+}
+
+.devGlbInfoActions{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    flex-wrap:wrap;
+}
+
+.devEquipSearchWrap{
+    margin-bottom:6px;
+}
+
 /* ======================================================
    MODO DIOS & WORLD EDITOR HUD (VENTANAS FLOTANTES LIBRES)
    ====================================================== */

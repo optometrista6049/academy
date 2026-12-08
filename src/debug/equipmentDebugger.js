@@ -19,6 +19,15 @@ import {
     updateEquippedTransform as updateInGameTransform
 } from '../player/playerEquipment.js';
 import { getCustomItems, getCustomItemById, buildThreeMeshFromCode, updateCustomItemTransform } from '../systems/customItemStorage.js';
+import {
+    getUploadedModelsCatalog,
+    uploadLocalModelToServer,
+    registerUploadedModel,
+    getGlbFromLocalCache,
+    normalizeCustomModelUrl,
+    syncServerModelsCatalog
+} from '../systems/worldObjectsManager.js';
+import { resolveVersionedAssetUrl } from '../systems/repoAssetResolver.js';
 import { showDevToast } from './devPanel.js';
 
 let previewScene = null;
@@ -39,6 +48,9 @@ let previewSockets = { rightHand: null, leftHand: null, back: null, head: null }
 let previewEquipped = { rightHand: null, leftHand: null, back: null, head: null };
 let resizeObserver = null;
 let customItemsListener = null;
+let uploadedModelsListener = null;
+let equipSearchQuery = '';
+let equipLoadSeq = 0;
 
 let currentSocket = 'rightHand';
 let isUniformScale = true;
@@ -50,6 +62,7 @@ let currentTransform = {
 };
 
 export function cleanupEquipmentDebugger() {
+    equipLoadSeq++;
     if (previewAnimationId) {
         cancelAnimationFrame(previewAnimationId);
         previewAnimationId = null;
@@ -76,6 +89,10 @@ export function cleanupEquipmentDebugger() {
     if (customItemsListener) {
         window.removeEventListener('customItemsUpdated', customItemsListener);
         customItemsListener = null;
+    }
+    if (uploadedModelsListener) {
+        window.removeEventListener('uploadedModelsUpdated', uploadedModelsListener);
+        uploadedModelsListener = null;
     }
     clearPreviewSockets();
     previewScene = null;
@@ -123,13 +140,16 @@ export function renderEquipmentDebuggerTab(container) {
                     <button class="devItemBtn" data-item="card">🪪 Carnet Oficial</button>
                 </div>
 
-                <!-- BIBLIOTECA DE MODELOS GUARDADOS -->
+                <!-- BIBLIOTECA ÚNICA 3D (Three.js + .GLB) -->
                 <div style="font-size:0.75rem;color:#d4af37;margin-top:10px;margin-bottom:4px;font-weight:700;display:flex;justify-content:space-between;align-items:center;">
-                    <span>🌟 Biblioteca Guardada:</span>
+                    <span>📚 Biblioteca Única 3D (Three.js + .GLB):</span>
                     <span id="devCustomItemsCountBadge" style="font-size:0.7rem;color:rgba(255,255,255,0.45);font-weight:normal;"></span>
                 </div>
+                <div class="devEquipSearchWrap">
+                    <input type="text" id="devEquipSearchInput" class="devLibrarySearchInput" value="${escapeHtml(equipSearchQuery)}" placeholder="🔍 Filtrar modelos por nombre o .glb..." autocomplete="off" />
+                </div>
                 <div class="devItemGrid" id="devCustomItemGrid">
-                    <!-- Rellenado dinámicamente con los modelos de customItemStorage -->
+                    <!-- Rellenado dinámicamente con Three.js y .GLB unificados -->
                 </div>
 
                 <div style="margin-top:8px;display:flex;gap:8px;">
@@ -666,8 +686,77 @@ function updateScaleUI(sVal) {
     });
 }
 
+function normalizeEquippedGlbModel(model) {
+    if (!model) return model;
+    const box = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const maxDim = Math.max(size.x, size.y, size.z);
+    if (maxDim > 0 && (maxDim > 1.2 || maxDim < 0.1)) {
+        const factor = 0.35 / maxDim;
+        model.scale.multiplyScalar(factor);
+    }
+    return model;
+}
+
+async function equipUploadedGlbItem(glbItem) {
+    const seq = ++equipLoadSeq;
+    const socket = previewSockets[currentSocket];
+    if (!socket || !glbItem) return;
+
+    const normUrl = normalizeCustomModelUrl(glbItem.url || (glbItem.filename ? `./assets/models/custom/${glbItem.filename}` : ''));
+    const filename = glbItem.filename || (normUrl.split('/').pop() || '').split('?')[0] || '';
+    const cached = (normUrl ? await getGlbFromLocalCache(normUrl) : null) || (filename ? await getGlbFromLocalCache(filename) : null);
+    if (seq !== equipLoadSeq || !previewScene) return;
+
+    const loader = new GLTFLoader();
+    const mountLoaded = (gltf) => {
+        if (seq !== equipLoadSeq || !previewScene) return;
+        const model = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+        if (!model) {
+            showDevToast('⚠️ El .GLB no contiene una malla válida.');
+            return;
+        }
+        normalizeEquippedGlbModel(model);
+        const targetSocket = previewSockets[currentSocket];
+        if (!targetSocket) return;
+        while (targetSocket.children.length > 0) targetSocket.remove(targetSocket.children[0]);
+        previewEquipped[currentSocket] = model;
+        applyItemTransform(model);
+        targetSocket.add(model);
+
+        const scalePayload = isUniformScale ? currentTransform.scale : { ...currentTransform.scaleAxes };
+        equipInGameItem(currentSocket, model.clone(), {
+            position: currentTransform.position,
+            rotation: currentTransform.rotation,
+            scale: scalePayload
+        });
+        syncActiveButtonsInUI();
+    };
+
+    const onLoadErr = (err) => {
+        if (seq !== equipLoadSeq) return;
+        showDevToast(`⚠️ No se pudo cargar "${glbItem.name || filename}": ${err?.message || 'Error'}`);
+    };
+
+    if (cached && typeof cached === 'string') {
+        loader.load(cached, mountLoaded, undefined, onLoadErr);
+    } else if (cached instanceof ArrayBuffer) {
+        try {
+            loader.parse(cached, '', mountLoaded, onLoadErr);
+        } catch (err) {
+            onLoadErr(err);
+        }
+    } else if (normUrl) {
+        const versioned = normUrl.startsWith('blob:') || normUrl.startsWith('data:')
+            ? normUrl
+            : (resolveVersionedAssetUrl(normUrl, glbItem.hash || Date.now()) || normUrl);
+        loader.load(versioned, mountLoaded, undefined, onLoadErr);
+    }
+}
+
 /**
- * Equipa el ítem seleccionado actualmente (sea del sistema o personalizado).
+ * Equipa el ítem seleccionado actualmente (sistema, Three.js o .GLB de la biblioteca).
  * Se encarga de instanciarlo, aplicarle escala y transformaciones y montarlo al socket.
  */
 function equipCurrentSelectedItem() {
@@ -675,6 +764,7 @@ function equipCurrentSelectedItem() {
     const socket = previewSockets[currentSocket];
     if (!socket) return;
 
+    equipLoadSeq++;
     while (socket.children.length > 0) {
         socket.remove(socket.children[0]);
     }
@@ -682,6 +772,15 @@ function equipCurrentSelectedItem() {
     let previewMesh = null;
     let inGameMesh = null;
     const custom = getCustomItemById(currentSelectedItemId);
+    const glbItem = !custom
+        ? getUploadedModelsCatalog().find(m => m.id === currentSelectedItemId || (m.filename && `server_${m.filename}` === currentSelectedItemId))
+        : null;
+
+    if (glbItem) {
+        syncActiveButtonsInUI();
+        equipUploadedGlbItem(glbItem);
+        return;
+    }
 
     if (custom && custom.code) {
         try {
@@ -927,7 +1026,7 @@ function setupEquipEvents() {
         };
     }
 
-    // 2. Selector unificado de Items (Sistema + Biblioteca Guardada)
+    // 2. Selector unificado de Items (Sistema + Three.js + .GLB)
     function bindAllItemButtons() {
         const itemBtns = document.querySelectorAll('.devItemBtn');
         itemBtns.forEach(btn => {
@@ -936,8 +1035,7 @@ function setupEquipEvents() {
                 const suggestedSocket = btn.getAttribute('data-socket');
                 currentSelectedItemId = itemType;
 
-                // Si tiene un socket sugerido y es diferente, adaptarlo
-                if (suggestedSocket && suggestedSocket !== currentSocket) {
+                if (suggestedSocket && suggestedSocket !== currentSocket && ['rightHand', 'leftHand', 'back'].includes(suggestedSocket)) {
                     currentSocket = suggestedSocket;
                 }
 
@@ -945,8 +1043,9 @@ function setupEquipEvents() {
                 equipCurrentSelectedItem();
 
                 const custom = getCustomItemById(itemType);
-                const name = custom ? custom.name : (btn.textContent || itemType).trim();
-                const icon = custom ? (custom.icon || '📦') : '';
+                const glbItem = !custom ? getUploadedModelsCatalog().find(m => m.id === itemType) : null;
+                const name = custom ? custom.name : (glbItem ? (glbItem.name || glbItem.filename) : (btn.textContent || itemType).trim());
+                const icon = custom ? (custom.icon || '📦') : (glbItem ? (glbItem.icon || '🧊') : '');
                 showDevToast(`${icon} "${name}" acoplado al Player`);
             };
         });
@@ -957,17 +1056,50 @@ function setupEquipEvents() {
         const badge = document.getElementById('devCustomItemsCountBadge');
         if (!grid) return;
 
-        const items = getCustomItems();
-        if (badge) badge.textContent = `(${items.length} objetos)`;
+        const customItems = getCustomItems().map((item) => ({
+            kind: 'custom',
+            id: item.id,
+            name: item.name || 'Modelo Three.js',
+            icon: item.icon || '📦',
+            socket: item.socket || 'rightHand',
+            sortTs: Number(item.updatedAt || 0),
+            searchStr: `${item.name || ''} three.js`.toLowerCase()
+        }));
+        const glbItems = getUploadedModelsCatalog().map((m) => ({
+            kind: 'glb',
+            id: m.id,
+            name: m.name || m.filename?.replace(/\.[^/.]+$/, '').replace(/_/g, ' ') || 'Modelo GLB',
+            icon: m.icon || '🧊',
+            socket: m.socket || 'rightHand',
+            sortTs: Number(m.uploadedAt || 0),
+            searchStr: `${m.name || ''} ${m.filename || ''} glb`.toLowerCase()
+        }));
 
-        if (items.length === 0) {
-            grid.innerHTML = `<div style="grid-column: 1 / -1; font-size:0.72rem; color:rgba(255,255,255,0.4); text-align:center; padding:6px;">Sin objetos personalizados aún. ¡Usa el botón "Crear con IA"!</div>`;
+        const allUnified = [...glbItems, ...customItems].sort((a, b) => {
+            if (b.sortTs !== a.sortTs) return b.sortTs - a.sortTs;
+            return a.name.localeCompare(b.name);
+        });
+
+        const q = (equipSearchQuery || '').trim().toLowerCase();
+        const visible = q ? allUnified.filter(it => it.searchStr.includes(q)) : allUnified;
+
+        if (badge) {
+            badge.textContent = q ? `(${visible.length}/${allUnified.length})` : `(${allUnified.length} modelos)`;
+        }
+
+        if (allUnified.length === 0) {
+            grid.innerHTML = `<div style="grid-column: 1 / -1; font-size:0.72rem; color:rgba(255,255,255,0.4); text-align:center; padding:6px;">Sin modelos en la biblioteca aún. Añádelos desde "Estudio y Biblioteca 3D".</div>`;
             return;
         }
 
-        grid.innerHTML = items.map(item => `
-            <button class="devItemBtn devCustomItemBtn" data-item="${item.id}" data-socket="${item.socket || ''}" title="${escapeHtml(item.name)} (${item.socket || 'rightHand'})">
-                ${escapeHtml(item.icon || '📦')} ${escapeHtml(item.name)}
+        if (visible.length === 0) {
+            grid.innerHTML = `<div style="grid-column: 1 / -1; font-size:0.72rem; color:rgba(255,255,255,0.45); text-align:center; padding:6px;">Sin coincidencias para "${escapeHtml(equipSearchQuery)}".</div>`;
+            return;
+        }
+
+        grid.innerHTML = visible.map(item => `
+            <button class="devItemBtn devCustomItemBtn" data-item="${escapeHtml(item.id)}" data-kind="${item.kind}" data-socket="${escapeHtml(item.socket || '')}" title="${escapeHtml(item.name)} (${item.kind === 'glb' ? '.GLB' : 'Three.js'} · ${item.socket || 'rightHand'})">
+                ${escapeHtml(item.icon)} ${escapeHtml(item.name)}${item.kind === 'glb' ? ' · GLB' : ''}
             </button>
         `).join('');
 
@@ -975,53 +1107,59 @@ function setupEquipEvents() {
         syncActiveButtonsInUI();
     }
 
-    // Si venimos del Generador 3D con un ítem pendiente de equipar, auto-seleccionarlo en el estado
+    const equipSearchInput = document.getElementById('devEquipSearchInput');
+    if (equipSearchInput) {
+        equipSearchInput.oninput = () => {
+            equipSearchQuery = equipSearchInput.value || '';
+            refreshCustomItemsGrid();
+        };
+    }
+
+    // Si venimos del Estudio 3D con un ítem pendiente de equipar (Three.js o .GLB), auto-seleccionarlo
     const pendingEquipId = sessionStorage.getItem('monteserin_pending_equip_item_id');
     if (pendingEquipId) {
         sessionStorage.removeItem('monteserin_pending_equip_item_id');
         currentSelectedItemId = pendingEquipId;
         const customItem = getCustomItemById(pendingEquipId);
-        if (customItem && customItem.socket) {
-            currentSocket = customItem.socket;
+        const glbMatch = !customItem ? getUploadedModelsCatalog().find(m => m.id === pendingEquipId) : null;
+        const suggestedSock = customItem?.socket || glbMatch?.socket;
+        if (suggestedSock && ['rightHand', 'leftHand', 'back'].includes(suggestedSock)) {
+            currentSocket = suggestedSock;
         }
     }
 
-    // Poblar por primera vez
+    // Poblar por primera vez y descubrir posibles .GLB en disco
     refreshCustomItemsGrid();
     bindAllItemButtons();
     syncActiveButtonsInUI();
+    syncServerModelsCatalog().then(() => refreshCustomItemsGrid());
 
-    // Escuchar actualizaciones dinámicas de la biblioteca
+    // Escuchar actualizaciones dinámicas de la biblioteca unificada
     if (customItemsListener) {
         window.removeEventListener('customItemsUpdated', customItemsListener);
     }
-    customItemsListener = () => {
-        refreshCustomItemsGrid();
-    };
+    customItemsListener = () => refreshCustomItemsGrid();
     window.addEventListener('customItemsUpdated', customItemsListener);
 
-    // 3. Cargar .GLB externo con auto-normalización de dimensiones
+    if (uploadedModelsListener) {
+        window.removeEventListener('uploadedModelsUpdated', uploadedModelsListener);
+    }
+    uploadedModelsListener = () => refreshCustomItemsGrid();
+    window.addEventListener('uploadedModelsUpdated', uploadedModelsListener);
+
+    // 3. Cargar .GLB externo desde PC con persistencia automática en Biblioteca Única
     const glbInput = document.getElementById('devEquipGlbInput');
     if (glbInput) {
-        glbInput.onchange = (e) => {
+        glbInput.onchange = async (e) => {
             const file = e.target.files && e.target.files[0];
             if (!file) return;
 
             const blobUrl = URL.createObjectURL(file);
             const loader = new GLTFLoader();
-            loader.load(blobUrl, (gltf) => {
+            loader.load(blobUrl, async (gltf) => {
                 URL.revokeObjectURL(blobUrl);
                 const model = gltf.scene || gltf.scenes[0];
-
-                // Auto-ajustar tamaño si viene fuera de escala
-                const box = new THREE.Box3().setFromObject(model);
-                const size = new THREE.Vector3();
-                box.getSize(size);
-                const maxDim = Math.max(size.x, size.y, size.z);
-                if (maxDim > 0 && (maxDim > 1.2 || maxDim < 0.1)) {
-                    const factor = 0.35 / maxDim;
-                    model.scale.multiplyScalar(factor);
-                }
+                normalizeEquippedGlbModel(model);
 
                 equipCurrentItemInPreview(model);
                 const scalePayload = isUniformScale ? currentTransform.scale : { ...currentTransform.scaleAxes };
@@ -1030,9 +1168,32 @@ function setupEquipEvents() {
                     rotation: currentTransform.rotation,
                     scale: scalePayload
                 });
+
+                try {
+                    const res = await uploadLocalModelToServer(file);
+                    const modelUrl = normalizeCustomModelUrl(res?.url || `./assets/models/custom/${res?.filename || file.name}`);
+                    const modelId = `model_${res?.filename || file.name}`;
+                    registerUploadedModel({
+                        id: modelId,
+                        filename: res?.filename || file.name,
+                        name: file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
+                        icon: '🧊',
+                        socket: currentSocket,
+                        size: file.size || 0,
+                        url: modelUrl,
+                        uploadedAt: Date.now()
+                    });
+                    currentSelectedItemId = modelId;
+                    syncActiveButtonsInUI();
+                    showDevToast(`✅ "${file.name}" acoplado y guardado en Biblioteca Única.`);
+                } catch (_) {
+                    showDevToast(`✅ "${file.name}" acoplado en vista previa.`);
+                }
             }, undefined, () => {
                 URL.revokeObjectURL(blobUrl);
+                showDevToast(`⚠️ No se pudo leer el archivo .GLB "${file.name}".`);
             });
+            e.target.value = '';
         };
     }
 

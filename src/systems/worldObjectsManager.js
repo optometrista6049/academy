@@ -20,7 +20,7 @@ import { createIndividualTree } from '../environment/trees.js';
 import { createIndividualRock } from '../environment/rocks.js';
 import { DEFAULT_PLACED_WORLD_OBJECTS, DEFAULT_PLACED_WORLD_OBJECTS_UPDATED_AT } from './worldObjectsDefaults.js';
 import { DEV_CONFIG, isLocalEditorRuntime, isViteDevServerRuntime } from '../config/devConfig.js';
-import { resolveVersionedAssetUrl } from './repoAssetResolver.js';
+import { resolveVersionedAssetUrl, getRepoBaselineModelsList } from './repoAssetResolver.js';
 import { syncColorChestVisualState } from '../cinematics/colorChestPuzzle.js';
 
 const STORAGE_KEY = 'monteserin_world_placed_objects_v1';
@@ -246,24 +246,64 @@ export async function checkGlbAvailability(rawUrl, filenameHint = '') {
  * y los añade al catálogo local del usuario si no estaban registrados.
  */
 export async function syncServerModelsCatalog() {
-    if (typeof window === 'undefined' || !isLocalEditorRuntime()) return [];
-    try {
-        const res = await fetch('/api/upload-custom-model', { method: 'GET', cache: 'no-store' });
-        if (!res.ok) return getUploadedModelsCatalog();
-        const data = await res.json();
-        const serverModels = Array.isArray(data?.models) ? data.models : [];
+    if (typeof window === 'undefined') return getUploadedModelsCatalog();
+    const existingList = getUploadedModelsCatalog();
+    const byFilename = new Map();
+    existingList.forEach((m) => {
+        if (m?.filename) byFilename.set(m.filename.toLowerCase(), m);
+    });
 
-        serverModels.forEach((m) => {
-            if (!m || !m.filename || !m.url) return;
-            registerUploadedModel({
-                id: `server_${m.filename}`,
-                filename: m.filename,
-                name: m.filename.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
-                url: normalizeCustomModelUrl(m.url),
-                uploadedAt: Date.now()
-            });
-        });
-    } catch (_) {}
+    const mergedModels = [];
+    const baseline = getRepoBaselineModelsList();
+    baseline.forEach((m) => {
+        if (m?.filename && m?.url) mergedModels.push(m);
+    });
+
+    if (isLocalEditorRuntime()) {
+        try {
+            const res = await fetch('/api/upload-custom-model', { method: 'GET', cache: 'no-store' });
+            const ctype = (res.headers.get('content-type') || '').toLowerCase();
+            if (res.ok && ctype.includes('application/json')) {
+                const data = await res.json();
+                const serverModels = Array.isArray(data?.models) ? data.models : [];
+                serverModels.forEach((m) => {
+                    if (m?.filename && m?.url) mergedModels.push(m);
+                });
+            }
+        } catch (_) {}
+    }
+
+    const seen = new Set();
+    let changed = false;
+    mergedModels.forEach((m) => {
+        const lower = m.filename.toLowerCase();
+        if (seen.has(lower)) return;
+        seen.add(lower);
+
+        const prev = byFilename.get(lower);
+        const prettyName = (prev?.name && prev.name.trim())
+            ? prev.name.trim()
+            : m.filename.replace(/\.[^/.]+$/, '').replace(/_/g, ' ');
+        const normUrl = normalizeCustomModelUrl(m.url);
+        if (!prev || prev.url !== normUrl || prev.name !== prettyName || (m.size && prev.size !== m.size)) {
+            changed = true;
+        }
+        registerUploadedModel({
+            id: prev?.id || `server_${m.filename}`,
+            filename: m.filename,
+            name: prettyName,
+            icon: prev?.icon || '🧊',
+            socket: prev?.socket || 'rightHand',
+            size: Number(m.size || prev?.size || 0),
+            hash: m.hash || prev?.hash || '',
+            url: normUrl,
+            uploadedAt: prev?.uploadedAt || Date.now()
+        }, true);
+    });
+
+    if (changed && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('uploadedModelsUpdated'));
+    }
     return getUploadedModelsCatalog();
 }
 
@@ -693,7 +733,7 @@ export function getUploadedModelsCatalog() {
 /**
  * Registra un modelo subido desde el PC en el catálogo persistente.
  */
-export function registerUploadedModel(modelInfo) {
+export function registerUploadedModel(modelInfo, silent = false) {
     const normalizedInfo = {
         ...modelInfo,
         url: normalizeCustomModelUrl(modelInfo.url)
@@ -715,7 +755,40 @@ export function registerUploadedModel(modelInfo) {
     } catch (e) {
         console.warn('[WorldObjectsManager] Error guardando catálogo de subidos:', e);
     }
+    if (!silent && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('uploadedModelsUpdated'));
+    }
     return list;
+}
+
+/**
+ * Actualiza el nombre visible (y metadatos opcionales como icono o socket) de un modelo .GLB en el catálogo sin alterar su archivo físico.
+ */
+export function renameUploadedModel(id, newName, extraMeta = null) {
+    const clean = String(newName || '').trim();
+    if (!id || (!clean && !extraMeta)) return false;
+    const list = getUploadedModelsCatalog();
+    const target = list.find(m => m.id === id);
+    if (!target) return false;
+    if (clean) target.name = clean;
+    if (extraMeta && typeof extraMeta === 'object') {
+        if (typeof extraMeta.icon === 'string' && extraMeta.icon.trim()) {
+            target.icon = extraMeta.icon.trim();
+        }
+        if (typeof extraMeta.socket === 'string' && extraMeta.socket.trim()) {
+            target.socket = extraMeta.socket.trim();
+        }
+    }
+    try {
+        localStorage.setItem(UPLOADED_MODELS_KEY, JSON.stringify(list));
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('uploadedModelsUpdated'));
+        }
+        return true;
+    } catch (e) {
+        console.warn('[WorldObjectsManager] Error renombrando modelo subido:', e);
+        return false;
+    }
 }
 
 /**
@@ -809,6 +882,9 @@ export async function instantiateWorldObject(itemDesc) {
                 const setupModel = (gltf) => {
                     const model = gltf.scene || gltf.scenes[0];
                     model.name = `worldObj_${itemDesc.id || 'glb'}`;
+                    if (Array.isArray(gltf.animations) && gltf.animations.length > 0) {
+                        model.userData.animations = gltf.animations;
+                    }
 
                     // Sombras
                     model.traverse((node) => {
@@ -1770,6 +1846,9 @@ export function deleteUploadedModel(id) {
         }
     }
 
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('uploadedModelsUpdated'));
+    }
     return list;
 }
 

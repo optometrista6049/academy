@@ -36,3 +36,35 @@ export const telerinMission3WaitingDialogue = {
     ]
 
 };
+
+export const telerinMission3CompleteDialogue = {
+
+    speaker: 'Telerín',
+
+    portrait: './assets/ui/portraits/telerin.png',
+
+    pages: [
+
+        '¡Muchísimas gracias por traer el documento! Es una información de gran importancia, al igual que los manuales que ya tienes en tu Inventario, pues forma parte de la base de conocimientos que se deben adquirir en la preparación como Aspirante a la IA.',
+
+        'Al ser materiales tan delicados, Telerón sabe exactamente cómo tratarlos y preservarlos. La encontrarás cruzando el puente cercano para llegar a la otra orilla del río. ¡Gracias por tu ayuda!'
+
+    ]
+
+};
+
+export const telerinGoToTeleronReminderDialogue = {
+
+    speaker: 'Telerín',
+
+    portrait: './assets/ui/portraits/telerin.png',
+
+    pages: [
+
+        'Recuerda llevar los documentos ante Telerón para que pueda preservarlos adecuadamente.',
+
+        'Solo tienes que cruzar el puente cercano hacia la otra orilla del río y la verás por allí.'
+
+    ]
+
+};
