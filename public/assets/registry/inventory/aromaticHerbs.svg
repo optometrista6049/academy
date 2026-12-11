@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <linearGradient id="herbStemGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6b8e23" />
+      <stop offset="55%" stop-color="#9ccc65" />
+      <stop offset="100%" stop-color="#c5e17a" />
+    </linearGradient>
+    <linearGradient id="herbLeafLight" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7cb342" />
+      <stop offset="55%" stop-color="#aed581" />
+      <stop offset="100%" stop-color="#dcedc8" />
+    </linearGradient>
+    <linearGradient id="herbLeafDeep" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#4d7c22" />
+      <stop offset="100%" stop-color="#8bc34a" />
+    </linearGradient>
+    <linearGradient id="herbCordGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b9834c" />
+      <stop offset="50%" stop-color="#8d5b32" />
+      <stop offset="100%" stop-color="#613b1c" />
+    </linearGradient>
+  </defs>
+
+  <!-- Sombra sutil en la base -->
+  <ellipse cx="256" cy="436" rx="142" ry="22" fill="#1e2912" opacity="0.22" />
+
+  <!-- Tallos inferiores (extremo cortado del manojo en ángulo diagonal hacia abajo-izquierda) -->
+  <g stroke="#243a11" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M188 326 L108 408 C100 416, 112 428, 122 420 L204 342 Z" fill="url(#herbStemGrad)" />
+    <path d="M206 342 L144 432 C138 442, 152 450, 160 440 L224 352 Z" fill="url(#herbLeafDeep)" />
+    <path d="M174 308 L82 374 C72 380, 82 396, 94 388 L188 324 Z" fill="url(#herbLeafDeep)" />
+  </g>
+
+  <!-- Hojas traseras largas y curvadas hacia arriba-derecha -->
+  <g stroke="#243a11" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Brizna superior izquierda -->
+    <path d="M196 306 C206 218, 224 128, 258 64 C264 134, 252 222, 224 302 Z" fill="url(#herbLeafDeep)" />
+    <!-- Brizna central alta -->
+    <path d="M214 316 C248 212, 294 118, 356 62 C338 142, 298 232, 242 320 Z" fill="url(#herbStemGrad)" />
+    <!-- Brizna derecha alta -->
+    <path d="M234 328 C294 238, 366 164, 434 124 C394 196, 330 270, 254 338 Z" fill="url(#herbLeafDeep)" />
+    <!-- Brizna derecha baja -->
+    <path d="M242 344 C316 286, 392 252, 452 246 C398 296, 326 334, 252 356 Z" fill="url(#herbLeafLight)" />
+  </g>
+
+  <!-- Hojas principales frontales en verde salvia luminoso -->
+  <g stroke="#243a11" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Hoja frontal izquierda -->
+    <path d="M188 312 C172 226, 178 148, 200 94 C216 154, 218 228, 214 308 Z" fill="url(#herbLeafLight)" />
+    <!-- Hoja frontal media -->
+    <path d="M208 320 C236 226, 276 154, 322 112 C308 182, 276 254, 232 326 Z" fill="url(#herbLeafLight)" />
+    <!-- Hoja frontal derecha curvada -->
+    <path d="M226 334 C284 260, 348 206, 408 182 C364 238, 308 294, 246 344 Z" fill="url(#herbStemGrad)" />
+  </g>
+
+  <!-- Nervaduras finas en las hojas -->
+  <g fill="none" stroke="#eef7df" stroke-width="5" stroke-linecap="round" opacity="0.65">
+    <path d="M200 286 C194 228, 194 176, 198 134" />
+    <path d="M226 296 C252 232, 278 182, 304 146" />
+    <path d="M248 316 C294 268, 338 230, 380 206" />
+  </g>
+
+  <!-- Brotes y florecillas aromáticas (lavanda y dorado, como en Manojo_Hierbas.glb) -->
+  <g stroke="#2c1d3d" stroke-width="9" stroke-linejoin="round">
+    <!-- Racimo lavanda superior -->
+    <circle cx="348" cy="86" r="17" fill="#c084fc" />
+    <circle cx="366" cy="108" r="15" fill="#a855f7" />
+    <circle cx="332" cy="104" r="14" fill="#d8b4fe" />
+
+    <!-- Racimo lavanda lateral -->
+    <circle cx="422" cy="154" r="16" fill="#c084fc" />
+    <circle cx="402" cy="168" r="13" fill="#e9d5ff" />
+  </g>
+
+  <g stroke="#3d2c07" stroke-width="9" stroke-linejoin="round">
+    <!-- Florecillas doradas (manzanilla/aroma) -->
+    <circle cx="256" cy="92" r="16" fill="#facc15" />
+    <circle cx="272" cy="112" r="13" fill="#fde047" />
+    <circle cx="430" cy="242" r="15" fill="#facc15" />
+    <circle cx="410" cy="256" r="12" fill="#fef08a" />
+  </g>
+
+  <!-- Atado central de cuerda de cáñamo con nudo y cabos -->
+  <g stroke="#3b2310" stroke-width="11" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M168 302 C192 316, 224 344, 244 374 L264 352 C242 322, 212 296, 186 282 Z" fill="url(#herbCordGrad)" />
+    <path d="M154 316 C178 330, 210 358, 230 388 L248 370 C226 340, 196 314, 170 300 Z" fill="#a26f3b" />
+    <!-- Cabos del nudo -->
+    <path d="M236 342 C264 356, 290 368, 296 382 C276 384, 254 368, 232 348 Z" fill="#b9834c" />
+    <path d="M228 348 C242 376, 246 402, 234 416 C222 398, 218 372, 224 348 Z" fill="#8d5b32" />
+    <circle cx="228" cy="342" r="16" fill="#c7925b" />
+  </g>
+</svg>

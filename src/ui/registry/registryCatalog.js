@@ -243,6 +243,90 @@ export const registryCatalog = {
 
         canArchive: true
 
+    },
+
+    shearingShears: {
+
+        id: "shearingShears",
+
+        type: "item",
+
+        title: "Tijeras de esquilar",
+
+        description:
+            "Tijeras tradicionales de acero templado con empuñadura de cuero entregadas por Telerón. Equípalas en la mano derecha y acércate a una oveja distraída comiendo hierba para esquilar un mechón de lana.",
+
+        thumbnail:
+            "assets/registry/inventory/shearingShears.svg",
+
+        canOpen: false,
+
+        canArchive: false,
+
+        canEquip: true,
+
+        equipSocket: "rightHand",
+
+        modelUrl: "assets/models/custom/Tijeras_Esquilar.glb",
+
+        equipTransform: {
+            position: { x: -0.04, y: 0.14, z: 0.04 },
+            rotation: { x: 68, y: -22, z: -18 },
+            scale: 0.92
+        }
+
+    },
+
+    aromaticHerbs: {
+
+        id: "aromaticHerbs",
+
+        type: "item",
+
+        title: "Manojos de hierba aromática",
+
+        description:
+            "Hierbas frescas con flores silvestres recogidas de la caja de madera junto a Telerón. Suelta los manojos de uno en uno en la pradera para atraer a una oveja tranquila y poder esquilarla.",
+
+        thumbnail:
+            "assets/registry/inventory/aromaticHerbs.svg",
+
+        stackable: true,
+
+        maxStack: 10,
+
+        canOpen: false,
+
+        canArchive: false,
+
+        canEquip: false
+
+    },
+
+    woolTuft: {
+
+        id: "woolTuft",
+
+        type: "item",
+
+        title: "Mechones de lana",
+
+        description:
+            "Suaves mechones de lana natural ricos en lanolina, ideales para los pinceles protectores de Telerón. Reúne 5 mechones en la pradera y llévaselos para completar el tratamiento de los documentos.",
+
+        thumbnail:
+            "assets/registry/inventory/woolTuft.svg",
+
+        stackable: true,
+
+        maxStack: 5,
+
+        canOpen: false,
+
+        canArchive: false,
+
+        canEquip: false
+
     }
 
 };

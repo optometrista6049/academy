@@ -17,7 +17,7 @@ let staticOfficialCustomItems = null;
  * listas para usarse o editarse (sincronizadas al hornear en Modo Dios).
  */
 // BAKE_DEFAULT_3D_PRESETS_START
-export const DEFAULT_3D_PRESETS_UPDATED_AT = 1796281342054;
+export const DEFAULT_3D_PRESETS_UPDATED_AT = 1796886710754;
 
 export const DEFAULT_3D_PRESETS = [
     {

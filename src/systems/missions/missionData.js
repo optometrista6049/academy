@@ -75,6 +75,30 @@ export const mission003 = {
 
 
 // ======================================================
+// MISIÓN 004
+// Lana para los pinceles de Telerón
+// ======================================================
+
+export const mission004 = {
+
+    id: 'mission004',
+
+    title: 'Misión 4: Lana para los Pinceles',
+
+    objectives: {
+
+        openHerbsCrate: false,
+
+        collectWoolTufts: false,
+
+        deliverWoolToTeleron: false
+
+    }
+
+};
+
+
+// ======================================================
 // CATÁLOGO DE MISIONES
 // ======================================================
 
@@ -84,6 +108,8 @@ export const missions = {
 
     mission002,
 
-    mission003
+    mission003,
+
+    mission004
 
 };

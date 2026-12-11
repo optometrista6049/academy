@@ -202,6 +202,9 @@ export function showMobileInteractionButton(text = '', type = 'talk'){
         } else if (nextType === 'object') {
             iconImg.src = resolveVersionedAssetUrl('assets/ui/icons/interact_object.svg');
             iconImg.alt = 'Examinar objeto';
+        } else if (nextType === 'shear') {
+            iconImg.src = resolveVersionedAssetUrl('assets/registry/inventory/shearingShears.svg');
+            iconImg.alt = 'Esquilar oveja';
         } else {
             iconImg.src = resolveVersionedAssetUrl('assets/ui/icons/talk.svg');
             iconImg.alt = 'Hablar';

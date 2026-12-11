@@ -268,6 +268,14 @@ import {
 }
 from './entities/objects/muebleObject.js';
 
+import {
+
+    loadSheepFlock,
+    updateSheepFlock
+
+}
+from './entities/animals/sheepFlockSystem.js';
+
 // ======================================================
 // MOBILE
 // ======================================================
@@ -293,6 +301,11 @@ import {
     initMicrochipHuntSystem,
     updateMicrochipHuntSystem
 } from './systems/microchipHuntSystem.js';
+
+import {
+    createHerbActionUI,
+    updateHerbActionUI
+} from './systems/herbActionUI.js';
 
 import './systems/resizeSystem.js';
 
@@ -357,6 +370,9 @@ async function startGame(){
 	createMobileInteractionButton();
 
 
+	createHerbActionUI();
+
+
 
     // =====================================
     // BOTÓN INTERACCIÓN MÓVIL
@@ -406,6 +422,7 @@ async function startGame(){
     const telerinPromise = loadTelerinNPC();
     const teleronPromise = loadTeleronNPC();
     const mueblePromise = loadMuebleObject();
+    const sheepPromise = loadSheepFlock();
 
     animate({
         scene,
@@ -424,7 +441,9 @@ async function startGame(){
             updateAltoNPC,
             updateTelerinNPC,
             updateTeleronNPC,
+            updateSheepFlock,
             updateMicrochipHuntSystem,
+            updateHerbActionUI,
             ...(DEV_CONFIG.enabled ? [updateworldEditor] : []),
             updateVisibilitySystem
         ]
@@ -438,7 +457,8 @@ async function startGame(){
             altoPromise,
             telerinPromise,
             teleronPromise,
-            mueblePromise
+            mueblePromise,
+            sheepPromise
         ]),
         new Promise((resolve) => setTimeout(resolve, 7000))
     ]);

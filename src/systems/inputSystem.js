@@ -1,5 +1,6 @@
 import { runtimeState } from '../state/runtimeState.js';
 import { tryInteraction } from '../interaction/interactionManager.js';
+import { tryDropHerbBait } from './herbActionUI.js';
 import { isInputLocked, resetMovementKeys } from './inputLockSystem.js';
 
 function isTypingInField(target) {
@@ -39,6 +40,10 @@ export function setupInput(){
 
             case 'KeyE':
                 tryInteraction();
+                break;
+
+            case 'KeyF':
+                tryDropHerbBait();
                 break;
 
         }

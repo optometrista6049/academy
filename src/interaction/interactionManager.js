@@ -73,8 +73,25 @@ import {
     isColorChestPuzzleActive
 } from '../cinematics/colorChestPuzzle.js';
 
+import {
+    startWoodenCratePuzzle,
+    isWoodenCratePuzzleActive,
+    isWoodenCrateEntry
+} from '../cinematics/woodenCratePuzzle.js';
+
+import {
+    startSheepShearingCinematic,
+    isShearingCinematicActive
+} from '../cinematics/sheepShearingCinematic.js';
+
+import {
+    getShearableSheepNear
+} from '../entities/animals/sheepFlockSystem.js';
+
 let interactionTarget = null;
 let nearbyChestEntry = null;
+let nearbyCrateEntry = null;
+let nearbyShearSheep = null;
 let itemBannerTimer = null;
 
 function findNearbyPlacedObject(playerPos, matcherFn, maxHorizontalDist = 3.0, maxVerticalDist = 4.0) {
@@ -155,6 +172,13 @@ import {
     telerinGoToTeleronReminderDialogue
 } from '../dialogue/dialogues/telerinMission3.js';
 
+import {
+    teleronMission4IntroDialogue,
+    teleronMission4WaitingCrateDialogue,
+    teleronMission4WaitingWoolDialogue,
+    teleronMission4CompleteDialogue
+} from '../dialogue/dialogues/teleronMission4.js';
+
 import { getNextNeutralDialogue }
 from '../dialogue/neutralDialogues.js';
 
@@ -162,7 +186,8 @@ import {
     hasInventoryItem,
     getInventoryItemCount,
     addInventoryItem,
-    removeInventoryItem
+    removeInventoryItem,
+    isItemEquipped
 } from '../ui/registry/modules/inventoryModuleV2.js';
 
 import { archiveItem } from '../ui/registry/modules/archiveModule.js';
@@ -185,7 +210,7 @@ import {
 import { updateDiaryContent }
 from '../ui/registry/modules/diaryModule.js';
 
-import { mission001, mission002, mission003 }
+import { mission001, mission002, mission003, mission004 }
 from '../systems/missions/missionData.js';
 
 import {
@@ -276,6 +301,8 @@ export function updateInteractionSystem(){
         dialogueState.active ||
         isMuebleCinematicActive() ||
         isColorChestPuzzleActive() ||
+        isWoodenCratePuzzleActive() ||
+        isShearingCinematicActive() ||
         isInputLocked()
     ){
 
@@ -298,6 +325,8 @@ export function updateInteractionSystem(){
 
     interactionTarget = null;
     nearbyChestEntry = null;
+    nearbyCrateEntry = null;
+    nearbyShearSheep = null;
 
     const panda =
         getPandaNPC();
@@ -504,6 +533,43 @@ export function updateInteractionSystem(){
 
 
     // ==========================
+    // CAJA DE MADERA (MISIÓN 4)
+    // ==========================
+
+    const nearbyCrate = findNearbyPlacedObject(player.position, isWoodenCrateEntry, 2.8, 3.0);
+
+    if (nearbyCrate) {
+
+        interactionTarget = 'woodenCrate';
+        nearbyCrateEntry = nearbyCrate;
+
+        const crateOpened = Boolean(
+            gameState.flags?.openedHerbsCrate ||
+            isObjectiveCompleted('openHerbsCrate')
+        );
+        const crateLockActive = !crateOpened && Boolean(
+            gameState.flags?.talkedToTeleronForM4 ||
+            gameState.quests?.mission_004 === 'active'
+        );
+        const mission4Done = Boolean(
+            gameState.flags?.deliveredWoolToTeleron ||
+            gameState.quests?.mission_004 === 'completed'
+        );
+
+        if (crateLockActive) {
+            showInteraction('Examinar cerradura', 'object');
+        } else if (crateOpened && !mission4Done && getInventoryItemCount('aromaticHerbs') <= 0) {
+            showInteraction('Coger lote de hierba', 'pickup');
+        } else {
+            showInteraction('Examinar', 'object');
+        }
+
+        return;
+
+    }
+
+
+    // ==========================
     // TABLÓN DE ANUNCIOS
     // ==========================
 
@@ -516,6 +582,27 @@ export function updateInteractionSystem(){
         showInteraction(
             gameState.flags?.telerinBoardUnlocked ? 'Consultar tablón' : 'Examinar',
             'object'
+        );
+
+        return;
+
+    }
+
+
+    // ==========================
+    // OVEJA COMIENDO (ESQUILADO MISIÓN 4)
+    // ==========================
+
+    const nearbySheep = getShearableSheepNear(player.position.x, player.position.z, 2.7);
+
+    if (nearbySheep) {
+
+        interactionTarget = 'shearSheep';
+        nearbyShearSheep = nearbySheep;
+
+        showInteraction(
+            'Esquilar oveja',
+            'shear'
         );
 
         return;
@@ -559,6 +646,8 @@ export function tryInteraction(){
     dialogueState.active ||
     isMuebleCinematicActive() ||
     isColorChestPuzzleActive() ||
+    isWoodenCratePuzzleActive() ||
+    isShearingCinematicActive() ||
     isInputLocked()
 
 ){
@@ -882,6 +971,83 @@ export function tryInteraction(){
 
             if (!gameState.flags.metPanda) {
                 startDialogue(teleronBusyDialogue);
+            } else if (
+                gameState.flags?.deliveredTelerinChestDoc &&
+                !gameState.flags?.talkedToTeleronForM4 &&
+                gameState.quests?.mission_004 !== 'active' &&
+                gameState.quests?.mission_004 !== 'completed'
+            ) {
+                let shearsGranted = false;
+                const grantShearsAndStartM4 = () => {
+                    if (shearsGranted) return;
+                    shearsGranted = true;
+                    gameState.flags.talkedToTeleronAfterTelerin = true;
+                    gameState.flags.talkedToTeleronForM4 = true;
+                    if (gameState.quests?.mission_004 !== 'completed') {
+                        gameState.quests.mission_004 = 'active';
+                        startMissionFromData(mission004);
+                    }
+                    const addedShears = addInventoryItem('shearingShears');
+                    updateDiaryContent();
+                    saveGame();
+                    if (addedShears) {
+                        showItemObtainedBanner({
+                            title: '¡Herramienta Recibida!',
+                            itemName: 'Tijeras de esquilar',
+                            subtitle: 'Equípalas desde el Inventario para esquilar ovejas',
+                            thumbnail: 'assets/registry/inventory/shearingShears.svg'
+                        });
+                    }
+                };
+
+                startDialogue({
+                    ...teleronMission4IntroDialogue,
+                    onPageChange(pageIndex) {
+                        if (pageIndex >= 4) {
+                            grantShearsAndStartM4();
+                        }
+                    },
+                    onComplete() {
+                        grantShearsAndStartM4();
+                        updateDiaryContent();
+                        saveGame();
+                    }
+                });
+            } else if (gameState.quests?.mission_004 === 'active') {
+                const woolCount = getInventoryItemCount('woolTuft');
+                if (woolCount < 5) {
+                    startDialogue(
+                        gameState.flags?.openedHerbsCrate
+                            ? teleronMission4WaitingWoolDialogue
+                            : teleronMission4WaitingCrateDialogue
+                    );
+                } else {
+                    removeInventoryItem('woolTuft');
+                    gameState.flags.deliveredWoolToTeleron = true;
+                    gameState.quests.mission_004 = 'completed';
+                    completeObjective('openHerbsCrate');
+                    completeObjective('collectWoolTufts');
+                    completeObjective('deliverWoolToTeleron');
+                    completeActiveMission();
+                    updateDiaryContent();
+                    saveMissionCheckpoint('mission_004_complete', {
+                        name: 'Misión 4: Lana para los Pinceles',
+                        safeLocation: {
+                            x: runtimeState.player ? runtimeState.player.position.x : gameState.player.x,
+                            y: runtimeState.player ? runtimeState.player.position.y : gameState.player.y,
+                            z: runtimeState.player ? runtimeState.player.position.z : gameState.player.z
+                        }
+                    });
+                    saveGame();
+
+                    startDialogue({
+                        ...teleronMission4CompleteDialogue,
+                        onComplete() {
+                            updateDiaryContent();
+                            saveGame();
+                        }
+                    });
+                }
             } else {
                 const fulfilledTelerinErrand = Boolean(
                     gameState.flags?.telerinSentToTeleron &&
@@ -1024,6 +1190,84 @@ export function tryInteraction(){
                     ]
                 });
 
+            }
+
+            break;
+
+
+        case 'woodenCrate': {
+
+            const crateOpened = Boolean(
+                gameState.flags?.openedHerbsCrate ||
+                isObjectiveCompleted('openHerbsCrate')
+            );
+            const crateLockActive = Boolean(
+                gameState.flags?.talkedToTeleronForM4 ||
+                gameState.quests?.mission_004 === 'active'
+            );
+            const mission4Done = Boolean(
+                gameState.flags?.deliveredWoolToTeleron ||
+                gameState.quests?.mission_004 === 'completed'
+            );
+
+            if (!crateOpened) {
+                if (crateLockActive) {
+                    hideInteraction();
+                    startWoodenCratePuzzle(nearbyCrateEntry);
+                } else {
+                    startDialogue({
+                        speaker: 'Caja de madera',
+                        portrait: null,
+                        pages: [
+                            'Una caja de madera con un curioso mecanismo de cerradura deslizante.',
+                            'Parece pertenecer a Telerón; habla primero con Telerón antes de intentar abrirla.'
+                        ]
+                    });
+                }
+            } else if (mission4Done) {
+                startDialogue({
+                    speaker: 'Caja de madera',
+                    portrait: null,
+                    pages: [
+                        'La caja de madera ya está abierta y la cerradura del emblema desbloqueada.'
+                    ]
+                });
+            } else if (getInventoryItemCount('aromaticHerbs') <= 0) {
+                addInventoryItem('aromaticHerbs', 10);
+                saveGame();
+                showItemObtainedBanner({
+                    title: '¡Hierba Recogida!',
+                    itemName: '10 Manojos de hierba aromática',
+                    subtitle: 'Vuelve a la pradera para atraer a las ovejas',
+                    thumbnail: 'assets/registry/inventory/aromaticHerbs.svg'
+                });
+            } else {
+                startDialogue({
+                    speaker: 'Caja de madera',
+                    portrait: null,
+                    pages: [
+                        'Todavía llevas hierba aromática contigo; vuelve cuando hayas gastado los manojos.'
+                    ]
+                });
+            }
+
+            break;
+        }
+
+
+        case 'shearSheep':
+
+            if (!isItemEquipped('shearingShears')) {
+                startDialogue({
+                    speaker: 'Tijeras necesarias',
+                    portrait: null,
+                    pages: [
+                        'Equipa las tijeras de esquilar en tu mano desde el Inventario para poder esquilar a esta oveja.'
+                    ]
+                });
+            } else if (nearbyShearSheep) {
+                hideInteraction();
+                startSheepShearingCinematic(nearbyShearSheep);
             }
 
             break;

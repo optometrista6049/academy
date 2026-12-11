@@ -24,9 +24,10 @@ import {
     completeActiveMission,
     startMissionFromData
 } from '../systems/missionManager.js';
-import { mission001, mission002, mission003 } from '../systems/missions/missionData.js';
+import { mission001, mission002, mission003, mission004 } from '../systems/missions/missionData.js';
 import { getEntityTransform } from '../systems/worldLayoutSystem.js';
 import { getTelerinNPC } from '../entities/npc/telerinNPC.js';
+import { getTeleronNPC } from '../entities/npc/teleronNPC.js';
 import { getActiveWorldMeshes } from '../systems/worldObjectsManager.js';
 import { getHeightAt } from '../terrain/terrainHeight.js';
 import { syncMuebleDrawerTransform } from '../entities/objects/muebleObject.js';
@@ -43,6 +44,7 @@ import {
 } from '../systems/microchipHuntSystem.js';
 import { syncRegistryButtonVisibility } from '../ui/registry/registryUI.js';
 import { syncColorChestVisualState } from '../cinematics/colorChestPuzzle.js';
+import { syncWoodenCrateVisualState } from '../cinematics/woodenCratePuzzle.js';
 
 function resetBaseStateForPreset() {
     clearInventoryAll();
@@ -69,6 +71,9 @@ function resetBaseStateForPreset() {
     gameState.flags.deliveredTelerinChestDoc = false;
     gameState.flags.telerinSentToTeleron = false;
     gameState.flags.talkedToTeleronAfterTelerin = false;
+    gameState.flags.talkedToTeleronForM4 = false;
+    gameState.flags.openedHerbsCrate = false;
+    gameState.flags.deliveredWoolToTeleron = false;
     gameState.flags.telerinBoardUnlocked = false;
     gameState.flags.collectedMicrochips = [];
     gameState.flags.batterySystemUnlocked = false;
@@ -89,6 +94,7 @@ function resetBaseStateForPreset() {
     syncMicrochipsFromGameState();
     syncRegistryButtonVisibility();
     syncColorChestVisualState();
+    syncWoodenCrateVisualState();
 }
 
 export const MISSION_PRESETS = [
@@ -353,8 +359,65 @@ export const MISSION_PRESETS = [
             updateDiaryContent();
             saveGame();
         }
+    },
+    {
+        id: 'm4_talk_teleron',
+        name: 'Misión 4 (Paso 1): Hablar con Telerón',
+        description: 'Misión 3 completada. Te sitúa frente a Telerón para iniciar la Misión 4.',
+        apply() {
+            applyM1M2AndM3CompletedBase();
+            const tPos = resolveTeleronPosition();
+            teleportPlayer(tPos.x + 2.2, 0, tPos.z - 2.0);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            syncWoodenCrateVisualState();
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
+    },
+    {
+        id: 'm4_herbs_shears_ready',
+        name: 'Misión 4 (Paso 2): Caja abierta (10 hierbas + tijeras)',
+        description: 'Tienes tijeras de esquilar y 10 manojos en tu inventario, situado en la pradera.',
+        apply() {
+            applyM1M2AndM3CompletedBase();
+            gameState.flags.talkedToTeleronAfterTelerin = true;
+            gameState.flags.talkedToTeleronForM4 = true;
+            gameState.flags.openedHerbsCrate = true;
+            gameState.quests.mission_004 = 'active';
+            startMissionFromData(mission004);
+            completeObjective('openHerbsCrate');
+            addInventoryItem('shearingShears');
+            addInventoryItem('aromaticHerbs', 10);
+            teleportPlayer(-188, 0, -31);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            syncWoodenCrateVisualState();
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
     }
 ];
+
+function applyM1M2AndM3CompletedBase() {
+    applyM1AndM2CompletedBase();
+    gameState.flags.talkedToTelerinForM3 = true;
+    gameState.flags.openedColorChest = true;
+    gameState.flags.deliveredTelerinChestDoc = true;
+    gameState.flags.telerinSentToTeleron = true;
+    gameState.quests.mission_003 = 'completed';
+    addInventoryItem('humanEyeSchemeDoc');
+}
+
+function resolveTeleronPosition() {
+    const live = getTeleronNPC();
+    if (live && live.position) {
+        return { x: live.position.x, z: live.position.z };
+    }
+    return { x: -209.34, z: -70.1 };
+}
 
 function applyM1AndM2CompletedBase() {
     resetBaseStateForPreset();

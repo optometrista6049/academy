@@ -12,9 +12,11 @@ import {
     playerEquipment,
     equipItem,
     unequipItem,
-    createProceduralItem
+    createProceduralItem,
+    loadGLBEquipment
 } from "../../../player/playerEquipment.js";
 import { getCustomItemById } from "../../../systems/customItemStorage.js";
+import { deepDisposeObject } from "../../../systems/worldObjectsManager.js";
 import { resolveVersionedAssetUrl } from "../../../systems/repoAssetResolver.js";
 
 let inventoryModule;
@@ -145,6 +147,32 @@ export function restoreInventoryFromGameState(){
         }
     }
 
+    if (
+        (gameState.flags?.talkedToTeleronForM4 || gameState.quests?.mission_004 === 'active') &&
+        !gameState.flags?.deliveredWoolToTeleron
+    ) {
+        const shearsItem = registryCatalog['shearingShears'];
+        if (shearsItem && !inventoryObjects.some(it => it.id === shearsItem.id)) {
+            inventoryObjects.push(shearsItem);
+        }
+
+        const storedHerbs = Number(gameState.itemCounts?.aromaticHerbs || 0);
+        if (storedHerbs > 0) {
+            const herbsItem = registryCatalog['aromaticHerbs'];
+            if (herbsItem && !inventoryObjects.some(it => it.id === herbsItem.id)) {
+                inventoryObjects.push(herbsItem);
+            }
+        }
+
+        const storedWool = Number(gameState.itemCounts?.woolTuft || 0);
+        if (storedWool > 0) {
+            const woolItem = registryCatalog['woolTuft'];
+            if (woolItem && !inventoryObjects.some(it => it.id === woolItem.id)) {
+                inventoryObjects.push(woolItem);
+            }
+        }
+    }
+
     ensureInventoryStructures();
     gameState.inventory = inventoryObjects.map(item => item.id);
 
@@ -172,14 +200,27 @@ export function isItemEquipped(itemId) {
 function attachEquippedMeshToPlayer(item) {
     if (!item || !playerEquipment.initialized) return false;
     const socket = item.equipSocket || 'rightHand';
-    const customId = item.customItemId || item.proceduralType || item.id;
     const customData = item.customItemId ? getCustomItemById(item.customItemId) : null;
-    const mesh = createProceduralItem(customId);
     const transform = customData?.transform || item.equipTransform || {
         position: { x: 0, y: 0, z: 0 },
         rotation: { x: 0, y: 0, z: 0 },
         scale: customData?.scale ?? 1.0
     };
+
+    if (item.modelUrl) {
+        const resolvedUrl = resolveVersionedAssetUrl(item.modelUrl) || item.modelUrl;
+        loadGLBEquipment(resolvedUrl, (model) => {
+            if (gameState.equipped?.[socket] !== item.id) {
+                deepDisposeObject(model);
+                return;
+            }
+            equipItem(socket, model, transform);
+        });
+        return true;
+    }
+
+    const customId = item.customItemId || item.proceduralType || item.id;
+    const mesh = createProceduralItem(customId);
     return equipItem(socket, mesh, transform);
 }
 

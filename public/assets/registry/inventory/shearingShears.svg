@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <linearGradient id="springSteel" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="50%" stop-color="#475569" />
+      <stop offset="100%" stop-color="#334155" />
+    </linearGradient>
+    <linearGradient id="bladeMetal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc" />
+      <stop offset="48%" stop-color="#cbd5e1" />
+      <stop offset="100%" stop-color="#64748b" />
+    </linearGradient>
+    <linearGradient id="bladeEdge" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e2e8f0" />
+      <stop offset="100%" stop-color="#ffffff" />
+    </linearGradient>
+    <linearGradient id="leatherGrip" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a86a38" />
+      <stop offset="50%" stop-color="#854d22" />
+      <stop offset="100%" stop-color="#5c3314" />
+    </linearGradient>
+    <linearGradient id="brassAccent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde047" />
+      <stop offset="55%" stop-color="#eab308" />
+      <stop offset="100%" stop-color="#a16207" />
+    </linearGradient>
+  </defs>
+
+  <!-- Sombra sutil diagonal -->
+  <ellipse cx="246" cy="442" rx="140" ry="22" fill="#0f172a" opacity="0.22" />
+
+  <!-- Hojas de acero (parte superior derecha, ligeramente abiertas en V como Tijeras_Esquilar.glb) -->
+  <g stroke="#1e293b" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Hoja superior (izquierda en ángulo) -->
+    <path d="M236 226 L362 60 C376 42, 394 42, 396 58 L314 234 L254 252 Z" fill="url(#bladeMetal)" />
+    <!-- Filo pulido hoja superior -->
+    <path d="M250 230 L368 68 C374 60, 382 58, 386 64 L274 236 Z" fill="url(#bladeEdge)" stroke="none" opacity="0.8" />
+
+    <!-- Hoja inferior (derecha en ángulo) -->
+    <path d="M266 258 L442 128 C462 114, 474 126, 464 146 L310 292 L262 280 Z" fill="url(#bladeMetal)" />
+    <!-- Filo pulido hoja inferior -->
+    <path d="M282 264 L446 138 C452 134, 456 136, 452 144 L302 280 Z" fill="url(#bladeEdge)" stroke="none" opacity="0.8" />
+  </g>
+
+  <!-- Arco resorte forjado en U (parte inferior izquierda) -->
+  <g stroke="#0f172a" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M168 278 L108 326 C62 362, 58 416, 94 446 C128 476, 184 468, 220 422 L274 348"
+          fill="none" stroke="#0f172a" stroke-width="40" />
+    <path d="M168 278 L108 326 C62 362, 58 416, 94 446 C128 476, 184 468, 220 422 L274 348"
+          fill="none" stroke="url(#springSteel)" stroke-width="22" />
+    <!-- Brillo interior del fleje -->
+    <path d="M150 296 L108 330 C72 360, 68 404, 96 432 C112 446, 134 452, 158 446"
+          fill="none" stroke="#94a3b8" stroke-width="5" stroke-linecap="round" opacity="0.7" />
+  </g>
+
+  <!-- Mangos envueltos en cuero con casquillos y remaches de latón -->
+  <g stroke="#291609" stroke-width="11" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Brazo superior: cuero -->
+    <path d="M150 278 L212 220 C222 212, 236 214, 244 224 L256 238 C264 248, 260 262, 250 270 L186 322 C174 330, 158 324, 148 310 C140 298, 140 286, 150 278 Z"
+          fill="url(#leatherGrip)" />
+    <!-- Brazo inferior: cuero -->
+    <path d="M196 340 L254 274 C264 264, 278 264, 288 272 L302 284 C312 292, 310 306, 300 318 L242 384 C232 394, 214 392, 202 380 C190 368, 188 350, 196 340 Z"
+          fill="url(#leatherGrip)" />
+  </g>
+
+  <!-- Líneas de enrollado del cuero -->
+  <g stroke="#3e210d" stroke-width="6" stroke-linecap="round" opacity="0.65">
+    <path d="M168 272 L192 308" />
+    <path d="M188 254 L214 290" />
+    <path d="M210 236 L236 272" />
+    <path d="M214 334 L250 364" />
+    <path d="M234 312 L270 342" />
+    <path d="M254 290 L290 320" />
+  </g>
+
+  <!-- Collares y remaches de latón -->
+  <g stroke="#3b2606" stroke-width="9" stroke-linejoin="round">
+    <!-- Collar superior -->
+    <path d="M222 212 L262 256 L248 268 L208 224 Z" fill="url(#brassAccent)" />
+    <!-- Collar inferior -->
+    <path d="M262 264 L308 302 L294 316 L248 278 Z" fill="url(#brassAccent)" />
+    <!-- Remaches de hoja -->
+    <circle cx="272" cy="222" r="10" fill="url(#brassAccent)" />
+    <circle cx="304" cy="272" r="10" fill="url(#brassAccent)" />
+  </g>
+
+  <!-- Destello sutil de filo -->
+  <path d="M402 96 L412 80 L416 98 L434 102 L416 108 L412 126 L404 108 L386 104 Z" fill="#ffffff" opacity="0.9" />
+</svg>

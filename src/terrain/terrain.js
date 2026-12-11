@@ -247,6 +247,18 @@ for (let i = 0; i < pos.count; i++) {
 
     let wGrass = (lushPockets * altitudeGrass * slopePenalty * 0.90) + (lakeRiparianGrass * 0.95);
 
+    // D2. PRADERA OCCIDENTAL DE PASTOREO (parche orgánico con bordes sinuosos y pequeños claros naturales)
+    const pdx = (x + 190.0) / 42.0;
+    const pdz = (z + 30.0) / 38.0;
+    const pastureRadial = Math.hypot(pdx, pdz) + warpMacro * 0.22 + warpMeso * 0.14;
+    const pastureMask = 1.0 - smootherstep(0.62, 1.18, pastureRadial);
+    const pastureTurfNoise = smootherstep(-0.38, 0.28, warpMeso * 0.70 + warpMicro * 0.45);
+    const pastureFactor = pastureMask * (0.45 + 0.55 * pastureTurfNoise) * slopePenalty;
+    if (pastureFactor > 0.0) {
+        wGrass += pastureFactor * 1.35;
+        wEarth *= (1.0 - pastureFactor * 0.62);
+    }
+
     // E. CORREDOR DE LOS RÍOS (Lecho arenoso, guijarros y ribera frondosa)
     const inRiverBBox1 = (x >= 120 && x <= 275 && z >= 115 && z <= 275);
     const inRiverBBox2 = (x >= 15 && x <= 200 && z >= -285 && z <= 95);
@@ -325,7 +337,11 @@ for (let i = 0; i < pos.count; i++) {
     // Tonalidad más verde-musgosa y fresca para zonas de ribera húmeda
     const riparianWetGrass = blendColor(grassWetland, mossWaterEdge, 0.5 + warpMicro * 0.3);
     const wetGrassFactor = (1.0 - smootherstep(0.0, 24.0, Math.max(0.0, distFromWaterEdge))) * smootherstep(-4.5, 0.5, y);
-    const finalGrassColor = blendColor(standardGrass, riparianWetGrass, wetGrassFactor * 0.75);
+    const baseGrassColor = blendColor(standardGrass, riparianWetGrass, wetGrassFactor * 0.75);
+    const freshPastureGreen = blendColor(grassMeadow, grassSunlit, 0.42 + warpMicro * 0.25);
+    const finalGrassColor = pastureFactor > 0.0
+        ? blendColor(baseGrassColor, freshPastureGreen, pastureFactor * 0.65)
+        : baseGrassColor;
 
     // ----------------------------------------------------
     // 5. SUMA PONDERADA CONTINUA (Cero aristas, transiciones 100% orgánicas)

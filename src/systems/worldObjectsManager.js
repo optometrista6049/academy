@@ -22,6 +22,7 @@ import { DEFAULT_PLACED_WORLD_OBJECTS, DEFAULT_PLACED_WORLD_OBJECTS_UPDATED_AT }
 import { DEV_CONFIG, isLocalEditorRuntime, isViteDevServerRuntime } from '../config/devConfig.js';
 import { resolveVersionedAssetUrl, getRepoBaselineModelsList } from './repoAssetResolver.js';
 import { syncColorChestVisualState } from '../cinematics/colorChestPuzzle.js';
+import { syncWoodenCrateVisualState } from '../cinematics/woodenCratePuzzle.js';
 
 const STORAGE_KEY = 'monteserin_world_placed_objects_v1';
 const STORAGE_UPDATED_KEY = 'monteserin_world_placed_objects_updated_v1';
@@ -1712,6 +1713,9 @@ export async function loadAndSpawnWorldObjects() {
                 activeWorldObjects.set(item.id, { data: item, mesh });
                 if (mesh.getObjectByName && mesh.getObjectByName('chestLidPivot')) {
                     syncColorChestVisualState(mesh);
+                }
+                if (mesh.getObjectByName && mesh.getObjectByName('boxLidPivot')) {
+                    syncWoodenCrateVisualState(mesh);
                 }
             } catch (err) {
                 console.warn('[WorldObjectsManager] Error cargando objeto guardado:', item.name, err);

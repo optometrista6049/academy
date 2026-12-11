@@ -11,6 +11,7 @@ import { getMuebleObject, syncMuebleDrawerTransform } from '../entities/objects/
 import { syncMicrochipsFromGameState } from './microchipHuntSystem.js';
 import { syncRegistryButtonVisibility } from '../ui/registry/registryUI.js';
 import { syncColorChestVisualState } from '../cinematics/colorChestPuzzle.js';
+import { syncWoodenCrateVisualState } from '../cinematics/woodenCratePuzzle.js';
 
 function syncLiveSceneAfterLoad() {
     try {
@@ -40,6 +41,11 @@ function syncLiveSceneAfterLoad() {
         syncColorChestVisualState();
     } catch (err) {
         console.warn('Error sincronizando baúl animado tras cargar partida:', err);
+    }
+    try {
+        syncWoodenCrateVisualState();
+    } catch (err) {
+        console.warn('Error sincronizando caja de madera tras cargar partida:', err);
     }
 }
 
@@ -132,7 +138,25 @@ function restoreMissionStateFromSave(save) {
         Array.isArray(flags.collectedMicrochips) ? flags.collectedMicrochips.length : 0
     );
 
-    if (quests.mission_003 === 'completed' || flags.deliveredTelerinChestDoc) {
+    const woolCount = Number(gameState.itemCounts?.woolTuft || 0);
+
+    if (quests.mission_004 === 'completed' || flags.deliveredWoolToTeleron) {
+        missionState.activeMissionId = 'mission004';
+        missionState.activeMissionStatus = 'completed';
+        missionState.objectives = {
+            openHerbsCrate: true,
+            collectWoolTufts: true,
+            deliverWoolToTeleron: true
+        };
+    } else if (quests.mission_004 === 'active' || flags.talkedToTeleronForM4 || flags.openedHerbsCrate) {
+        missionState.activeMissionId = 'mission004';
+        missionState.activeMissionStatus = 'active';
+        missionState.objectives = {
+            openHerbsCrate: Boolean(flags.openedHerbsCrate),
+            collectWoolTufts: Boolean(flags.deliveredWoolToTeleron || woolCount >= 5),
+            deliverWoolToTeleron: Boolean(flags.deliveredWoolToTeleron)
+        };
+    } else if (quests.mission_003 === 'completed' || flags.deliveredTelerinChestDoc) {
         missionState.activeMissionId = 'mission003';
         missionState.activeMissionStatus = 'completed';
         missionState.objectives = {
@@ -318,7 +342,10 @@ const MISSION_TITLES = {
     mission_002_complete: 'Misión 2: El Registro de Entrada',
     mission_003: 'Misión 3: El Baúl de Telerín',
     mission003: 'Misión 3: El Baúl de Telerín',
-    mission_003_complete: 'Misión 3: El Baúl de Telerín'
+    mission_003_complete: 'Misión 3: El Baúl de Telerín',
+    mission_004: 'Misión 4: Lana para los Pinceles',
+    mission004: 'Misión 4: Lana para los Pinceles',
+    mission_004_complete: 'Misión 4: Lana para los Pinceles'
 };
 
 export function resolveMissionTitle(missionId) {
@@ -363,6 +390,13 @@ export function getLatestCompletedMission(sourceQuests = {}, sourceFlags = {}) {
     if (sourceFlags && sourceFlags.deliveredTelerinChestDoc) {
         if (!completedList.some(m => m.id === 'mission_003' || m.id === 'mission003')) {
             completedList.push({ id: 'mission_003', order: 3 });
+        }
+    }
+
+    // Compatibilidad retroactiva con Misión 4 (Lana para Telerón)
+    if (sourceFlags && sourceFlags.deliveredWoolToTeleron) {
+        if (!completedList.some(m => m.id === 'mission_004' || m.id === 'mission004')) {
+            completedList.push({ id: 'mission_004', order: 4 });
         }
     }
 

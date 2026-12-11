@@ -197,6 +197,67 @@ function getMissionsList() {
         });
     }
 
+    const hasMission4Started = Boolean(
+        gameState.quests?.mission_004 === "active" ||
+        gameState.quests?.mission_004 === "completed" ||
+        gameState.flags?.talkedToTeleronForM4 ||
+        gameState.flags?.openedHerbsCrate ||
+        gameState.flags?.deliveredWoolToTeleron
+    );
+
+    if (hasMission4Started) {
+        const openedCrate = Boolean(gameState.flags?.openedHerbsCrate);
+        const deliveredWool = Boolean(
+            gameState.flags?.deliveredWoolToTeleron ||
+            gameState.quests?.mission_004 === "completed"
+        );
+        const woolCount = deliveredWool ? 5 : Math.min(5, getInventoryItemCount("woolTuft"));
+        const allWoolCollected = deliveredWool || woolCount >= 5;
+
+        const m4Objectives = [
+            {
+                title: "Abrir la caja de hierbas",
+                desc: openedCrate
+                    ? "Caja de madera abierta y lote de hierba aromática recogido."
+                    : "Resuelve el rompecabezas del emblema de Monteserín en la caja junto a Telerón para recoger manojos de hierba aromática.",
+                status: openedCrate ? "completed" : "active",
+                icon: openedCrate ? "✅" : "⏳"
+            }
+        ];
+
+        if (openedCrate) {
+            m4Objectives.push({
+                title: "Reunir 5 mechones de lana",
+                desc: allWoolCollected
+                    ? "Has reunido los 5 mechones de lana en la pradera."
+                    : `Equipa las tijeras de esquilar, suelta manojos de hierba de uno en uno en la pradera para calmar a una oveja y reúnelos (${woolCount}/5).`,
+                status: allWoolCollected ? "completed" : "active",
+                icon: allWoolCollected ? "✅" : "⏳"
+            });
+        }
+
+        if (allWoolCollected) {
+            m4Objectives.push({
+                title: "Entregar los 5 mechones a Telerón",
+                desc: deliveredWool
+                    ? "Has entregado los 5 mechones de lana a Telerón para proteger tus documentos."
+                    : "Vuelve junto a Telerón para entregarle los 5 mechones de lana.",
+                status: deliveredWool ? "completed" : "active",
+                icon: deliveredWool ? "✅" : "⏳"
+            });
+        }
+
+        missionsList.push({
+            id: "mission_004",
+            title: "Misión 4: Lana para los Pinceles",
+            status: deliveredWool ? "completed" : "active",
+            statusLabel: deliveredWool ? "COMPLETADA" : "EN CURSO",
+            description:
+                "Colabora con Telerón abriendo la caja de hierbas y reuniendo 5 mechones de lana en la pradera para preparar el tratamiento protector de los documentos.",
+            objectives: m4Objectives
+        });
+    }
+
     return missionsList;
 }
 

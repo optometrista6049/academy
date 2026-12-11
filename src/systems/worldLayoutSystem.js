@@ -40,10 +40,11 @@ export const DEFAULT_WORLD_LAYOUT = {
             }
         },
         "Telerón": {
-            "x": 0,
-            "z": 5,
-            "rotationY": 0,
-            "scale": 1.8
+            "x": -209.34393779778358,
+            "z": -70.10379203518038,
+            "rotationY": 2.8184563545312527,
+            "scale": 1.8,
+            "explicitRotation": true
         }
     },
     "furniture": {
@@ -76,7 +77,7 @@ export const DEFAULT_WORLD_LAYOUT = {
             }
         ]
     },
-    "updatedAt": 1796639733227
+    "updatedAt": 1796886710754
 };
 
 const LAYOUT_STORAGE_KEY = 'monteserin_world_layout';

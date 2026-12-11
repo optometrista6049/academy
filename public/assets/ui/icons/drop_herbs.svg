@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <linearGradient id="dhMetal" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#e2e8f0" />
+      <stop offset="50%" stop-color="#94a3b8" />
+      <stop offset="100%" stop-color="#475569" />
+    </linearGradient>
+    <linearGradient id="dhArmor" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#fde68a" />
+      <stop offset="55%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+    <linearGradient id="dhHerbLeaf" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#4d7c22" />
+      <stop offset="55%" stop-color="#9ccc65" />
+      <stop offset="100%" stop-color="#dcedc8" />
+    </linearGradient>
+    <linearGradient id="dhArrow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#86efac" />
+      <stop offset="100%" stop-color="#22c55e" />
+    </linearGradient>
+  </defs>
+
+  <!-- Mano robótica abierta desde arriba soltando el manojo -->
+  <g stroke="#0f172a" stroke-width="11" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Muñeca superior -->
+    <polygon points="184,32 328,32 342,88 170,88" fill="#334155" />
+    <rect x="206" y="48" width="100" height="18" rx="5" fill="#0f172a" stroke="#475569" stroke-width="5" />
+    <rect x="216" y="52" width="36" height="9" rx="3" fill="#38bdf8" stroke="none" />
+    <rect x="260" y="52" width="36" height="9" rx="3" fill="#fbbf24" stroke="none" />
+
+    <!-- Palma inclinada abierta hacia abajo -->
+    <polygon points="166,88 346,88 362,158 318,188 194,188 150,158" fill="url(#dhMetal)" />
+    <polygon points="190,104 322,104 334,150 304,172 208,172 178,150" fill="url(#dhArmor)" />
+    <circle cx="256" cy="138" r="18" fill="#0f172a" stroke="#334155" stroke-width="5" />
+    <circle cx="256" cy="138" r="9" fill="#38bdf8" stroke="none" />
+
+    <!-- Dedos abiertos soltando -->
+    <polygon points="146,162 110,204 134,226 172,184" fill="url(#dhMetal)" />
+    <polygon points="196,188 188,242 222,246 230,190" fill="url(#dhArmor)" />
+    <polygon points="244,190 250,248 284,244 278,188" fill="url(#dhMetal)" />
+    <polygon points="316,184 352,226 376,204 340,162" fill="url(#dhArmor)" />
+  </g>
+
+  <!-- Sombra en el suelo donde cae el manojo -->
+  <ellipse cx="256" cy="462" rx="134" ry="20" fill="#0f172a" opacity="0.32" />
+
+  <!-- Manojo de hierbas aromáticas cayendo al suelo -->
+  <g stroke="#243a11" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Tallos inferiores -->
+    <path d="M214 388 L158 438 C150 444, 160 454, 168 448 L228 398 Z" fill="#6b8e23" />
+    <path d="M226 398 L188 454 C182 462, 196 468, 202 458 L242 406 Z" fill="#4d7c22" />
+    <!-- Hojas verdes en abanico -->
+    <path d="M216 374 C210 314, 224 268, 250 232 C258 278, 254 328, 236 374 Z" fill="#4d7c22" />
+    <path d="M232 382 C252 314, 286 258, 330 226 C318 282, 290 338, 250 388 Z" fill="url(#dhHerbLeaf)" />
+    <path d="M248 394 C290 338, 340 296, 392 276 C362 322, 314 366, 260 402 Z" fill="url(#dhHerbLeaf)" />
+    <path d="M254 406 C306 368, 362 348, 404 348 C364 384, 312 404, 258 416 Z" fill="#9ccc65" />
+    <!-- Florecillas aromáticas -->
+    <circle cx="326" cy="244" r="14" fill="#c084fc" stroke="#2c1d3d" stroke-width="8" />
+    <circle cx="256" cy="248" r="13" fill="#facc15" stroke="#3d2c07" stroke-width="8" />
+    <circle cx="382" cy="296" r="13" fill="#c084fc" stroke="#2c1d3d" stroke-width="8" />
+    <!-- Atado de cuerda -->
+    <path d="M202 368 C222 378, 246 398, 260 420 L276 404 C260 382, 236 362, 216 354 Z" fill="#b9834c" stroke="#3b2310" stroke-width="10" />
+  </g>
+
+  <!-- Flecha clara de acción "Soltar al suelo" a la izquierda -->
+  <g stroke="#052e16" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M108 258 L108 358 L74 358 L128 424 L182 358 L148 358 L148 258 Z" fill="url(#dhArrow)" />
+  </g>
+</svg>

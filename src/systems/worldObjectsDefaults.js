@@ -5,7 +5,7 @@
    Este archivo es fijado desde Modo Dios para viajar en el código a GitHub.
    ====================================================== */
 
-export const DEFAULT_PLACED_WORLD_OBJECTS_UPDATED_AT = 1796639733453;
+export const DEFAULT_PLACED_WORLD_OBJECTS_UPDATED_AT = 1796886710754;
 
 export const DEFAULT_PLACED_WORLD_OBJECTS = [
     {
@@ -583,5 +583,83 @@ export const DEFAULT_PLACED_WORLD_OBJECTS = [
             "z": 0.9
         },
         "placedAt": 1796279550190
+    },
+    {
+        "id": "world_obj_1796727460694_31wji",
+        "name": "Caballete Pintura Ojos",
+        "icon": "🧊",
+        "source": "glb",
+        "sourceId": "server_Caballete_Pintura_Ojos.glb",
+        "url": "./assets/models/custom/Caballete_Pintura_Ojos.glb",
+        "code": null,
+        "isSolid": true,
+        "logicType": "default",
+        "logicConfig": {},
+        "position": {
+            "x": -209.0816503482344,
+            "y": -1.0204083125530394,
+            "z": -70.96045765626138
+        },
+        "relativeGroundOffset": 2.592801529033295e-10,
+        "rotationY": 0,
+        "scale": 1.2,
+        "scaleXYZ": {
+            "x": 1.2,
+            "y": 1.2,
+            "z": 1.2
+        },
+        "placedAt": 1796727461185
+    },
+    {
+        "id": "world_obj_1796729388799_h6kdv",
+        "name": "Caja Madera Animada",
+        "icon": "🧊",
+        "source": "glb",
+        "sourceId": "server_Caja_Madera_Animada.glb",
+        "url": "./assets/models/custom/Caja_Madera_Animada.glb",
+        "code": null,
+        "isSolid": true,
+        "logicType": "default",
+        "logicConfig": {},
+        "position": {
+            "x": -209.2428779355285,
+            "y": -0.8254822215274945,
+            "z": -67.67507358722855
+        },
+        "relativeGroundOffset": 1.251697530346707e-10,
+        "rotationY": 0,
+        "scale": 1.2,
+        "scaleXYZ": {
+            "x": 1.2,
+            "y": 1.2,
+            "z": 1.2
+        },
+        "placedAt": 1796729389184
+    },
+    {
+        "id": "world_obj_1796748596381_br7p2",
+        "name": "Caja Metalica Animada",
+        "icon": "🧊",
+        "source": "glb",
+        "sourceId": "server_Caja_Metalica_Animada.glb",
+        "url": "./assets/models/custom/Caja_Metalica_Animada.glb",
+        "code": null,
+        "isSolid": true,
+        "logicType": "default",
+        "logicConfig": {},
+        "position": {
+            "x": 197.2137327417317,
+            "y": 2.945716829296864,
+            "z": -179.37879353984658
+        },
+        "relativeGroundOffset": -5.960464413701239e-11,
+        "rotationY": 0,
+        "scale": 1,
+        "scaleXYZ": {
+            "x": 1,
+            "y": 1,
+            "z": 1
+        },
+        "placedAt": 1796748596801
     }
 ];

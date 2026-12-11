@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <radialGradient id="woolMain" cx="42%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#fffef9" />
+      <stop offset="55%" stop-color="#f5ecd8" />
+      <stop offset="100%" stop-color="#dccab0" />
+    </radialGradient>
+    <linearGradient id="woolLockShade" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#efe2ca" />
+      <stop offset="100%" stop-color="#cdb797" />
+    </linearGradient>
+    <linearGradient id="woolHighlight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#fcf6ea" stop-opacity="0.2" />
+    </linearGradient>
+    <linearGradient id="twineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8c5a2b" />
+      <stop offset="50%" stop-color="#b9834c" />
+      <stop offset="100%" stop-color="#784a20" />
+    </linearGradient>
+  </defs>
+
+  <!-- Sombra suave de base -->
+  <ellipse cx="256" cy="434" rx="145" ry="24" fill="#2c2218" opacity="0.24" />
+
+  <!-- Copos traseros para dar volumen de vellón -->
+  <g stroke="#3d3023" stroke-width="14" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M124 274 C82 252, 74 186, 114 156 C138 138, 174 142, 194 162 C204 114, 260 92, 304 116 C332 132, 344 162, 340 186 C376 176, 418 198, 424 238 C430 278, 398 310, 368 318 C382 356, 344 398, 298 394 C272 414, 224 414, 200 392 C154 404, 110 374, 114 328 C94 314, 96 284, 124 274 Z"
+          fill="url(#woolLockShade)" />
+  </g>
+
+  <!-- Cuerpo principal esponjoso del mechón de lana -->
+  <g stroke="#3d3023" stroke-width="14" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M132 288
+             C94 278, 82 226, 108 194
+             C128 168, 166 170, 186 184
+             C176 138, 216 96, 266 100
+             C306 104, 336 138, 332 174
+             C364 152, 412 168, 422 208
+             C430 244, 404 282, 372 288
+             C398 314, 390 362, 352 380
+             C324 394, 288 386, 270 370
+             C252 396, 204 404, 174 382
+             C136 392, 100 360, 108 320
+             C112 304, 120 294, 132 288 Z"
+          fill="url(#woolMain)" />
+  </g>
+
+  <!-- Brillos superiores en los rizos -->
+  <path d="M206 168 C210 132, 242 114, 276 120 C298 124, 314 140, 316 160 C288 144, 240 144, 206 168 Z" fill="url(#woolHighlight)" />
+  <path d="M122 214 C132 192, 156 186, 178 196 C158 206, 140 222, 132 242 C120 236, 118 224, 122 214 Z" fill="url(#woolHighlight)" />
+  <path d="M352 184 C374 176, 398 188, 404 210 C392 198, 370 194, 348 202 Z" fill="url(#woolHighlight)" />
+
+  <!-- Textura interna de rizos de vellón (clave para diferenciar lana de una nube) -->
+  <g fill="none" stroke="#9e876a" stroke-width="8" stroke-linecap="round">
+    <path d="M168 240 C178 218, 210 218, 220 242 C226 258, 212 272, 198 264" />
+    <path d="M262 194 C282 182, 308 196, 304 220 C300 238, 280 244, 268 232" />
+    <path d="M220 314 C234 294, 268 294, 278 318 C284 334, 268 348, 254 338" />
+    <path d="M324 274 C344 268, 362 286, 354 306 C348 320, 330 322, 322 310" />
+    <path d="M152 324 C162 308, 184 310, 188 328" />
+  </g>
+
+  <!-- Pequeños mechones sueltos en los bordes -->
+  <g fill="#f5ecd8" stroke="#3d3023" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M96 310 C74 318, 72 342, 92 348 C102 350, 108 338, 106 324 Z" />
+    <path d="M404 292 C424 298, 434 318, 418 332 C406 342, 392 328, 394 312 Z" />
+  </g>
+
+  <!-- Cinta / cordel de atado en la base para enfatizar que es un mechón recogido -->
+  <g stroke="#3d2814" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M214 366 C246 378, 278 376, 304 364" fill="none" stroke="url(#twineGrad)" stroke-width="16" />
+    <path d="M214 366 C246 378, 278 376, 304 364" fill="none" stroke="#3d2814" stroke-width="4" opacity="0.5" />
+    <!-- Lazada pequeña -->
+    <path d="M262 372 C242 396, 224 416, 232 426 C242 434, 258 408, 266 374 Z" fill="#b9834c" />
+    <path d="M266 372 C286 396, 304 414, 294 424 C284 432, 270 408, 266 372 Z" fill="#a26f3b" />
+    <circle cx="264" cy="372" r="13" fill="#c7925b" />
+  </g>
+</svg>
