@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 import { loadModel }
 from '../../systems/modelLoader.js';
@@ -23,7 +22,7 @@ let currentAction;
 const actions = {};
 
 import { getEntityTransform } from '../../systems/worldLayoutSystem.js';
-import { resolveVersionedAssetUrl } from '../../systems/repoAssetResolver.js';
+import { loadCustomGlbAsset } from '../../systems/customGlbLoader.js';
 
 export function loadTeleronNPC(){
 
@@ -283,11 +282,8 @@ function attachPaintbrushToLeftHand(modelRoot, transform) {
     brushHolder.rotation.set(0.10, 0, -0.24);
     brushSocket.add(brushHolder);
 
-    const brushUrl = resolveVersionedAssetUrl('assets/models/custom/Pincel_Pintor.glb') || 'assets/models/custom/Pincel_Pintor.glb';
-    const loader = new GLTFLoader();
-    loader.load(
-        brushUrl,
-        (gltf) => {
+    loadCustomGlbAsset('assets/models/custom/Pincel_Pintor.glb')
+        .then((gltf) => {
             const brushMesh = gltf.scene || (gltf.scenes && gltf.scenes[0]);
             if (!brushMesh) return;
             brushMesh.name = 'TeleronPincelPintor';
@@ -300,12 +296,10 @@ function attachPaintbrushToLeftHand(modelRoot, transform) {
                 }
             });
             brushHolder.add(brushMesh);
-        },
-        undefined,
-        (err) => {
-            console.warn('[TeleronNPC] No se pudo cargar Pincel_Pintor.glb para la mano de Telerón:', err);
-        }
-    );
+        })
+        .catch((err) => {
+            console.warn('[TeleronNPC] No se pudo cargar Pincel_Pintor.glb para la mano de Telerón:', err?.message || err);
+        });
 }
 
 function findAnimation(keyword){

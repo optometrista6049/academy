@@ -3150,14 +3150,17 @@ function setupHUDEvents() {
             showDevToast(`⏳ Procesando y subiendo "${file.name}"...`);
 
             try {
-                // 1. Guardar permanentemente en el servidor
+                // 1. Guardar físicamente en disco (public/assets/models/custom/) o abortar
                 const serverRes = await uploadLocalModelToServer(file);
+                if (!serverRes?.persistedToDisk || serverRes?.fromLocalCache) {
+                    throw new Error(`No se confirmó el guardado en disco de "${file.name}".`);
+                }
                 const modelUrl = normalizeCustomModelUrl(serverRes.url);
 
                 // 2. Registrar en catálogo local
                 const newModelInfo = {
                     id: `uploaded_${Date.now()}`,
-                    filename: file.name,
+                    filename: serverRes?.filename || file.name,
                     name: file.name.replace(/\.[^/.]+$/, ''),
                     url: modelUrl,
                     uploadedAt: Date.now()
@@ -3179,35 +3182,19 @@ function setupHUDEvents() {
                 });
                 renderHUDContent();
 
-                showDevToast(`✅ ¡Modelo "${file.name}" cargado y listo para colocar en el mapa!`);
+                showDevToast(`✅ ¡Modelo "${file.name}" guardado en disco y listo para colocar!`);
             } catch (err) {
-                console.warn('[GodMode] Subida al servidor falló, usando URL Blob local directa:', err);
-                // Fallback a Blob local si el servidor da error
-                const blobUrl = URL.createObjectURL(file);
-                const localModelInfo = {
-                    id: `blob_${Date.now()}`,
-                    filename: file.name,
-                    name: file.name.replace(/\.[^/.]+$/, ''),
-                    url: blobUrl,
-                    uploadedAt: Date.now()
-                };
-                registerUploadedModel(localModelInfo);
-                modelAvailabilityMap.set(localModelInfo.id, 'cache');
-                modelAvailabilityMap.set(blobUrl, 'cache');
-
-                activeCatalogTab = 'library';
-                isCatalogOpen = true;
-                currentTool = 'place';
-                await setSelectedItem({
-                    source: 'glb',
-                    sourceId: localModelInfo.id,
-                    name: localModelInfo.name,
-                    icon: '🧊',
-                    url: blobUrl
+                console.error('[GodMode] Subida cancelada al no confirmarse en disco:', err);
+                showDevModalDialog({
+                    title: '❌ Subida cancelada (no guardado en disco)',
+                    message: `
+                        <p style="margin:0 0 10px;">El modelo <strong>${escapeHtml(file.name)}</strong> no se pudo guardar físicamente en <code>public/assets/models/custom/</code>, por lo que <strong>no se ha añadido al catálogo ni al mapa</strong>.</p>
+                        <p style="margin:0; font-size:0.82rem; color:#fca5a5;">${escapeHtml(err?.message || 'Error desconocido al escribir en disco.')}</p>
+                    `,
+                    confirmText: 'Entendido',
+                    cancelText: 'Cerrar',
+                    isDanger: true
                 });
-                renderHUDContent();
-
-                showDevToast(`✅ Modelo "${file.name}" cargado localmente con éxito`);
             } finally {
                 e.target.value = '';
             }

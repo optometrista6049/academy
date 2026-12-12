@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { SkeletonUtils } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 import { scene } from '../../core/scene.js';
@@ -8,7 +7,7 @@ import { isWaterCollision } from '../collisions.js';
 import { getNearbyCollidables } from '../../systems/chunkSystem.js';
 import { registerWorldObject } from '../../systems/visibilitySystem.js';
 import { runtimeState } from '../../state/runtimeState.js';
-import { resolveVersionedAssetUrl } from '../../systems/repoAssetResolver.js';
+import { loadCustomGlbAsset } from '../../systems/customGlbLoader.js';
 import { getTeleronNPC } from '../npc/teleronNPC.js';
 
 // ======================================================
@@ -683,25 +682,18 @@ export function loadSheepFlock() {
         return Promise.resolve(sheepFlock);
     }
 
-    const loader = new GLTFLoader();
-    const rawPath = 'assets/models/custom/oveja.glb';
-    const url = resolveVersionedAssetUrl(rawPath) || rawPath;
+    return loadCustomGlbAsset('assets/models/custom/oveja.glb')
+        .then((gltf) => {
+            if (flockInitialized) {
+                return sheepFlock;
+            }
+            flockInitialized = true;
 
-    return new Promise((resolve) => {
-        loader.load(
-            url,
-            (gltf) => {
-                if (flockInitialized) {
-                    resolve(sheepFlock);
-                    return;
-                }
-                flockInitialized = true;
+            pastureWaypoints = buildValidatedWaypoints();
+            const idleClip = gltf.animations.find((c) => c.name.toLowerCase().includes('idle')) || gltf.animations[0] || null;
+            const rng = { value: 9173 };
 
-                pastureWaypoints = buildValidatedWaypoints();
-                const idleClip = gltf.animations.find((c) => c.name.toLowerCase().includes('idle')) || gltf.animations[0] || null;
-                const rng = { value: 9173 };
-
-                for (let i = 0; i < SHEEP_COUNT; i++) {
+            for (let i = 0; i < SHEEP_COUNT; i++) {
                     const clone = SkeletonUtils.clone(gltf.scene);
                     tuneSheepMaterials(clone);
 
@@ -791,15 +783,12 @@ export function loadSheepFlock() {
                     sheepFlock.push(sheepRecord);
                 }
 
-                resolve(sheepFlock);
-            },
-            undefined,
-            (err) => {
-                console.warn('[SheepFlock] No se pudo cargar oveja.glb:', err);
-                resolve([]);
-            }
-        );
-    });
+            return sheepFlock;
+        })
+        .catch((err) => {
+            console.warn('[SheepFlock] No se pudo cargar oveja.glb:', err?.message || err);
+            return [];
+        });
 }
 
 function resolveMovementStep(sheep, dirX, dirZ, speed, dt) {
@@ -862,19 +851,12 @@ function resolveMovementStep(sheep, dirX, dirZ, speed, dt) {
 
 function loadHerbTemplate() {
     if (herbTemplatePromise) return herbTemplatePromise;
-    const loader = new GLTFLoader();
-    const url = resolveVersionedAssetUrl(HERB_MODEL_URL);
-    herbTemplatePromise = new Promise((resolve) => {
-        loader.load(
-            url,
-            (gltf) => resolve(gltf.scene || null),
-            undefined,
-            (err) => {
-                console.warn('[SheepFlock] No se pudo cargar Manojo_Hierbas.glb:', err);
-                resolve(null);
-            }
-        );
-    });
+    herbTemplatePromise = loadCustomGlbAsset(HERB_MODEL_URL)
+        .then((gltf) => gltf.scene || null)
+        .catch((err) => {
+            console.warn('[SheepFlock] No se pudo cargar Manojo_Hierbas.glb:', err?.message || err);
+            return null;
+        });
     return herbTemplatePromise;
 }
 

@@ -1234,11 +1234,27 @@ async function uploadGlbFileToStudio(file, replaceTarget = null) {
 
     try {
         const res = await uploadLocalModelToServer(file);
+        if (!res?.persistedToDisk || res?.fromLocalCache) {
+            throw new Error(`No se confirmó el guardado físico de "${file.name}".`);
+        }
         finalModelUrl = normalizeCustomModelUrl(res?.url || `./assets/models/custom/${res?.filename || file.name}`);
         finalFilename = res?.filename || file.name;
     } catch (err) {
-        console.warn('[Studio3D] Subida al servidor falló, usando Blob local:', err);
-        finalModelUrl = URL.createObjectURL(file);
+        console.error('[Studio3D] Subida cancelada al no confirmarse en disco:', err);
+        if (loadingEl) {
+            loadingEl.style.display = 'none';
+        }
+        showDevModalDialog({
+            title: '❌ Subida cancelada (no guardado en disco)',
+            message: `
+                <p style="margin:0 0 10px;">El modelo <strong>${escapeHtml(file.name)}</strong> no se ha registrado porque no pudo guardarse en <code>public/assets/models/custom/</code>.</p>
+                <p style="margin:0; font-size:0.82rem; color:#fca5a5;">${escapeHtml(err?.message || 'Error desconocido al escribir en disco.')}</p>
+            `,
+            confirmText: 'Entendido',
+            cancelText: 'Cerrar',
+            isDanger: true
+        });
+        return;
     }
 
     const idToUse = replaceTarget?.id || `model_${finalFilename}`;
@@ -1272,7 +1288,7 @@ async function uploadGlbFileToStudio(file, replaceTarget = null) {
 
     await loadGlbIntoEditor(registered);
     renderLibraryCards();
-    showDevToast(`✅ "${registered.name}" añadido y listo en la Biblioteca Única.`);
+    showDevToast(`✅ "${registered.name}" guardado en disco y listo en la Biblioteca Única.`);
 }
 
 /**

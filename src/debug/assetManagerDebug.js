@@ -1164,51 +1164,64 @@ function setupUnifiedAssetManager() {
             const file = e.target.files && e.target.files[0];
             if (!file) return;
 
-            const blobUrl = URL.createObjectURL(file);
             const targetSocket = glbSocket ? glbSocket.value : 'rightHand';
+            if (glbStatus) {
+                glbStatus.textContent = `⏳ Guardando "${file.name}" en public/assets/models/custom/...`;
+                glbStatus.className = 'devStatusMsg';
+            }
 
-            loadGLBEquipment(
-                blobUrl,
-                async (model) => {
-                    URL.revokeObjectURL(blobUrl);
-                    equipItem(targetSocket, model, { scale: 1.0 });
-                    if (glbStatus) {
-                        glbStatus.textContent = `⏳ "${file.name}" acoplado a ${targetSocket}. Guardando en public/assets/models/custom/...`;
-                        glbStatus.className = 'devStatusMsg';
-                    }
-                    try {
-                        const saved = await uploadLocalModelToServer(file);
-                        registerUploadedModel({
-                            id: `model_${saved.filename || file.name}`,
-                            filename: saved.filename || file.name,
-                            name: file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
-                            url: saved.url || `./assets/models/custom/${saved.filename || file.name}`,
-                            uploadedAt: Date.now()
-                        });
-                        if (glbStatus) {
-                            glbStatus.textContent = saved.fromLocalCache
-                                ? `🟡 "${file.name}" acoplado y guardado en IndexedDB (solo local).`
-                                : `✅ "${file.name}" acoplado y guardado en public/assets/models/custom/.`;
-                            glbStatus.className = `devStatusMsg ${saved.fromLocalCache ? 'warning' : 'success'}`;
-                        }
-                    } catch (err) {
-                        if (glbStatus) {
-                            glbStatus.textContent = `⚠️ Acoplado en escena, pero fallo al persistir: ${err?.message || err}`;
-                            glbStatus.className = 'devStatusMsg warning';
-                        }
-                    }
-                    await refreshGlbModelsLibrary();
-                    const imgState = await refreshImageSlotsStatus();
-                    updateGlobalRepoBanner(imgState);
-                },
-                (err) => {
-                    URL.revokeObjectURL(blobUrl);
-                    if (glbStatus) {
-                        glbStatus.textContent = `❌ Error al cargar modelo 3D: ${err?.message || 'Formato no soportado'}`;
-                        glbStatus.className = 'devStatusMsg error';
-                    }
+            try {
+                const saved = await uploadLocalModelToServer(file);
+                if (!saved?.persistedToDisk || saved?.fromLocalCache) {
+                    throw new Error(`No se confirmó el guardado en disco de "${file.name}".`);
                 }
-            );
+
+                const modelUrl = normalizeCustomModelUrl(saved.url || `./assets/models/custom/${saved.filename || file.name}`);
+                registerUploadedModel({
+                    id: `model_${saved.filename || file.name}`,
+                    filename: saved.filename || file.name,
+                    name: file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
+                    url: modelUrl,
+                    uploadedAt: Date.now()
+                });
+
+                await new Promise((resolve, reject) => {
+                    loadGLBEquipment(
+                        modelUrl,
+                        (model) => {
+                            equipItem(targetSocket, model, { scale: 1.0 });
+                            resolve();
+                        },
+                        (err) => reject(err || new Error('Error al interpretar modelo 3D'))
+                    );
+                });
+
+                if (glbStatus) {
+                    glbStatus.textContent = `✅ "${file.name}" guardado en public/assets/models/custom/ y acoplado a ${targetSocket}.`;
+                    glbStatus.className = 'devStatusMsg success';
+                }
+            } catch (err) {
+                const msg = err?.message || 'No se pudo escribir el modelo en disco.';
+                if (glbStatus) {
+                    glbStatus.textContent = `❌ Subida cancelada: ${msg}`;
+                    glbStatus.className = 'devStatusMsg error';
+                }
+                showDevModalDialog({
+                    title: '❌ Subida cancelada (no guardado en disco)',
+                    message: `
+                        <p style="margin:0 0 10px;">El modelo <strong>${escapeHtml(file.name)}</strong> no se ha añadido porque no pudo guardarse en <code>public/assets/models/custom/</code>.</p>
+                        <p style="margin:0; font-size:0.82rem; color:#fca5a5;">${escapeHtml(msg)}</p>
+                    `,
+                    confirmText: 'Entendido',
+                    cancelText: 'Cerrar',
+                    isDanger: true
+                });
+            } finally {
+                e.target.value = '';
+                await refreshGlbModelsLibrary();
+                const imgState = await refreshImageSlotsStatus();
+                updateGlobalRepoBanner(imgState);
+            }
         };
     }
 

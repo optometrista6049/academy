@@ -7,7 +7,7 @@
    ====================================================== */
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadCustomGlbAsset } from '../systems/customGlbLoader.js';
 import { getCustomItemById, buildThreeMeshFromCode } from '../systems/customItemStorage.js';
 import { deepDisposeObject } from '../systems/worldObjectsManager.js';
 
@@ -428,10 +428,8 @@ export function createProceduralItem(type) {
  * modelos gigantes o microscópicos.
  */
 export function loadGLBEquipment(url, onSuccess, onError) {
-    const loader = new GLTFLoader();
-    loader.load(
-        url,
-        (gltf) => {
+    loadCustomGlbAsset(url)
+        .then((gltf) => {
             const model = gltf.scene || gltf.scenes[0];
 
             // Auto-normalizar tamaño inicial a dimensión estándar de mano (~0.35m)
@@ -446,11 +444,9 @@ export function loadGLBEquipment(url, onSuccess, onError) {
             }
 
             if (onSuccess) onSuccess(model);
-        },
-        undefined,
-        (err) => {
-            console.error('[PlayerEquipment] Error cargando modelo GLB:', err);
+        })
+        .catch((err) => {
+            console.error('[PlayerEquipment] Error cargando modelo GLB:', err?.message || err);
             if (onError) onError(err);
-        }
-    );
+        });
 }

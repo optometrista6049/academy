@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadCustomGlbAsset } from '../systems/customGlbLoader.js';
 import { camera } from '../core/camera.js';
 import { scene } from '../core/scene.js';
 import { runtimeState } from '../state/runtimeState.js';
@@ -27,10 +27,14 @@ import { saveGame } from '../systems/saveSystem.js';
 let cratePuzzleActive = false;
 let audioCtx = null;
 
-// Recorte 1:1 exacto centrado en el logotipo Monteserín (PNG 225x225 -> cuadro 174x174 desde (28, 25))
-const LOGO_CROP = { x: 28, y: 25, size: 174 };
-const SOLVED_STATE = [0, 1, 2, 3, 4, 5, 6, 7, 8]; // 8 = hueco vacío (inferior derecha)
-const EMPTY_VAL = 8;
+// Recorte vertical 2:3 centrado en el logotipo Monteserín (PNG 225x225 -> 116x174 -> 6 piezas cuadradas de 58x58)
+const LOGO_CROP = { x: 57, y: 25, width: 116, height: 174 };
+const ROWS = 3;
+const COLS = 2;
+const SOLVED_STATE = [0, 1, 2, 3, 4, 5]; // 5 = hueco vacío (inferior derecha)
+const EMPTY_VAL = 5;
+// Posición inicial fija y resoluble (7 movimientos óptimos, ninguna pieza numerada empieza en su sitio)
+const INITIAL_BOARD = [2, 0, 4, 5, 3, 1];
 
 function getAudioContext() {
     if (!audioCtx) {
@@ -201,39 +205,8 @@ export function syncWoodenCrateVisualState(targetMesh = null) {
     });
 }
 
-function createShuffledBoard(movesCount = 22) {
-    const board = [...SOLVED_STATE];
-    let emptyIdx = 8;
-    let prevEmptyIdx = -1;
-
-    for (let step = 0; step < movesCount; step++) {
-        const r = Math.floor(emptyIdx / 3);
-        const c = emptyIdx % 3;
-        const neighbors = [];
-        if (r > 0) neighbors.push(emptyIdx - 3);
-        if (r < 2) neighbors.push(emptyIdx + 3);
-        if (c > 0) neighbors.push(emptyIdx - 1);
-        if (c < 2) neighbors.push(emptyIdx + 1);
-
-        const filtered = neighbors.filter((n) => n !== prevEmptyIdx);
-        const pickPool = filtered.length > 0 ? filtered : neighbors;
-        const nextIdx = pickPool[Math.floor(Math.random() * pickPool.length)];
-
-        board[emptyIdx] = board[nextIdx];
-        board[nextIdx] = EMPTY_VAL;
-        prevEmptyIdx = emptyIdx;
-        emptyIdx = nextIdx;
-    }
-
-    const alreadySolved = board.every((val, idx) => val === SOLVED_STATE[idx]);
-    if (alreadySolved) {
-        // Garantizar que nunca empiece resuelto intercambiando un último movimiento válido
-        const swapIdx = emptyIdx === 8 ? 7 : 8;
-        board[emptyIdx] = board[swapIdx];
-        board[swapIdx] = EMPTY_VAL;
-    }
-
-    return board;
+function createInitialBoard() {
+    return [...INITIAL_BOARD];
 }
 
 function isBoardSolved(board) {
@@ -244,16 +217,16 @@ function isBoardSolved(board) {
 }
 
 function areAdjacent(idxA, idxB) {
-    const rA = Math.floor(idxA / 3);
-    const cA = idxA % 3;
-    const rB = Math.floor(idxB / 3);
-    const cB = idxB % 3;
+    const rA = Math.floor(idxA / COLS);
+    const cA = idxA % COLS;
+    const rB = Math.floor(idxB / COLS);
+    const cB = idxB % COLS;
     return Math.abs(rA - rB) + Math.abs(cA - cB) === 1;
 }
 
 /**
- * Recorta exactamente la región cuadrada 1:1 (28, 25, 174, 174) de la imagen limpia del logo
- * en 9 piezas cuadradas + miniatura de referencia para evitar cualquier deformación o solapamiento.
+ * Recorta exactamente la región vertical 2:3 (57, 25, 116, 174) de la imagen limpia del logo
+ * en 6 piezas cuadradas 1:1 (3 filas × 2 columnas) + miniatura 2:3 de referencia sin deformación.
  */
 function buildCroppedLogoSlices() {
     const cleanUrl = resolveVersionedAssetUrl('assets/ui/monteserin_academy_logo_clean.png')
@@ -275,24 +248,26 @@ function buildCroppedLogoSlices() {
 
                 const sx = Math.round(LOGO_CROP.x * scaleX);
                 const sy = Math.round(LOGO_CROP.y * scaleY);
-                const sSize = Math.round(LOGO_CROP.size * Math.min(scaleX, scaleY));
+                const sWidth = Math.round(LOGO_CROP.width * scaleX);
+                const sHeight = Math.round(LOGO_CROP.height * scaleY);
 
-                // Miniatura completa cuadrada para la vista de referencia estática
+                // Miniatura completa 2:3 para la vista de referencia estática
                 const fullCanvas = document.createElement('canvas');
-                fullCanvas.width = 240;
+                fullCanvas.width = 160;
                 fullCanvas.height = 240;
                 const fCtx = fullCanvas.getContext('2d');
                 fCtx.fillStyle = '#f6f2e9';
-                fCtx.fillRect(0, 0, 240, 240);
-                fCtx.drawImage(img, sx, sy, sSize, sSize, 8, 8, 224, 224);
+                fCtx.fillRect(0, 0, 160, 240);
+                fCtx.drawImage(img, sx, sy, sWidth, sHeight, 6, 6, 148, 222);
                 const referenceDataUrl = fullCanvas.toDataURL('image/png');
 
-                // 9 piezas 1:1
+                // 6 piezas cuadradas 1:1 (3 filas × 2 columnas)
                 const tiles = [];
-                const cellSrc = sSize / 3;
-                const tilePx = 128;
-                for (let row = 0; row < 3; row++) {
-                    for (let col = 0; col < 3; col++) {
+                const cellW = sWidth / COLS;
+                const cellH = sHeight / ROWS;
+                const tilePx = 144;
+                for (let row = 0; row < ROWS; row++) {
+                    for (let col = 0; col < COLS; col++) {
                         const c = document.createElement('canvas');
                         c.width = tilePx;
                         c.height = tilePx;
@@ -301,10 +276,10 @@ function buildCroppedLogoSlices() {
                         ctx.fillRect(0, 0, tilePx, tilePx);
                         ctx.drawImage(
                             img,
-                            sx + col * cellSrc,
-                            sy + row * cellSrc,
-                            cellSrc,
-                            cellSrc,
+                            sx + col * cellW,
+                            sy + row * cellH,
+                            cellW,
+                            cellH,
                             0,
                             0,
                             tilePx,
@@ -467,9 +442,11 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
 
     if (!cratePuzzleActive) return;
 
-    let board = createShuffledBoard(22);
+    let board = createInitialBoard();
     let solved = false;
     let isClosing = false;
+    let activeDrag = null;
+    let isAnimatingSlide = false;
 
     const overlay = document.createElement('div');
     overlay.id = 'woodenCratePuzzleOverlay';
@@ -500,7 +477,7 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
             }
             .wcOuterFrame {
                 position: relative;
-                width: min(560px, 96vw);
+                width: min(460px, 96vw);
                 max-height: 94dvh;
                 padding: 8px;
                 border-radius: 12px;
@@ -547,7 +524,7 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
             }
             .wcTitle {
                 margin: 0;
-                font-size: clamp(0.95rem, 2.8dvh, 1.12rem);
+                font-size: clamp(0.92rem, 2.7dvh, 1.1rem);
                 font-weight: 700;
                 color: #e4cca4;
                 text-shadow: 0 2px 3px rgba(0, 0, 0, 0.9);
@@ -555,7 +532,7 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
             .wcHeaderSubtitle {
                 margin: 2px 0 0 0;
                 font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-                font-size: clamp(0.7rem, 2dvh, 0.78rem);
+                font-size: clamp(0.68rem, 1.9dvh, 0.78rem);
                 color: #c2a882;
             }
             .wcCloseBtn {
@@ -585,7 +562,7 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
                 gap: clamp(10px, 3vw, 22px);
             }
 
-            /* Tablero cuadrado 3x3 sin deformación y 100% visible en móvil apaisado */
+            /* Tablero vertical 3×2 (relación 2:3) con fichas cuadradas 1:1 y arrastre directo */
             .wcBoardFrame {
                 padding: 6px;
                 border-radius: 8px;
@@ -595,15 +572,19 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
                 flex-shrink: 0;
             }
             .wcGrid {
-                width: min(62dvh, 44vw, 276px);
-                aspect-ratio: 1 / 1;
+                position: relative;
+                height: min(64dvh, 276px);
+                width: auto;
+                max-width: 42vw;
+                aspect-ratio: 2 / 3;
                 display: grid;
-                grid-template-columns: repeat(3, 1fr);
+                grid-template-columns: repeat(2, 1fr);
                 grid-template-rows: repeat(3, 1fr);
-                gap: 3px;
+                gap: 4px;
                 background: #0d0703;
-                padding: 3px;
+                padding: 4px;
                 border-radius: 4px;
+                touch-action: none;
                 transition: gap 0.28s ease;
             }
             .wcGrid.solved {
@@ -612,6 +593,7 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
             }
             .wcTile {
                 position: relative;
+                z-index: 2;
                 width: 100%;
                 height: 100%;
                 border: 1px solid rgba(186, 152, 108, 0.35);
@@ -620,16 +602,26 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
                 margin: 0;
                 overflow: hidden;
                 background-color: #f6f2e9;
-                cursor: pointer;
-                transition: transform 0.1s ease, filter 0.12s ease, border-color 0.2s ease;
+                background-repeat: no-repeat;
+                touch-action: none;
+                will-change: transform;
                 display: flex;
                 align-items: center;
                 justify-content: center;
             }
+            .wcTile.movable {
+                cursor: grab;
+                border-color: rgba(212, 175, 55, 0.65);
+            }
             .wcTile.movable:hover {
-                filter: brightness(1.06);
+                filter: brightness(1.05);
                 border-color: #d4af37;
-                transform: scale(0.98);
+            }
+            .wcTile.dragging {
+                cursor: grabbing;
+                z-index: 4;
+                border-color: #facc15;
+                box-shadow: 0 8px 18px rgba(0, 0, 0, 0.6);
             }
             .wcTile.locked {
                 cursor: default;
@@ -642,18 +634,26 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
                 pointer-events: none;
             }
             .wcEmpty {
+                position: relative;
+                z-index: 1;
                 width: 100%;
                 height: 100%;
                 border-radius: 3px;
                 background: radial-gradient(circle at 50% 50%, #1c1008 0%, #090502 100%);
                 box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.9);
+                transition: box-shadow 0.14s ease, outline-color 0.14s ease;
+            }
+            .wcEmpty.dragTarget {
+                box-shadow: inset 0 0 12px rgba(250, 204, 21, 0.28);
+                outline: 1.5px dashed rgba(250, 204, 21, 0.55);
+                outline-offset: -2px;
             }
             .wcGrid.solved .wcTile {
                 border-color: transparent;
                 border-radius: 0;
             }
 
-            /* Columna derecha: miniatura de referencia + botones */
+            /* Columna derecha: miniatura 2:3 de referencia + estado + botón */
             .wcSideColumn {
                 display: flex;
                 flex-direction: column;
@@ -668,7 +668,7 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
                 flex-direction: column;
                 align-items: center;
                 gap: 4px;
-                padding: 6px;
+                padding: 6px 8px;
                 border-radius: 8px;
                 background: rgba(15, 8, 4, 0.78);
                 border: 1px solid rgba(128, 86, 48, 0.38);
@@ -682,8 +682,10 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
                 color: #c2a882;
             }
             .wcRefImgWrap {
-                width: min(24dvh, 22vw, 108px);
-                aspect-ratio: 1 / 1;
+                height: min(28dvh, 120px);
+                width: auto;
+                max-width: 24vw;
+                aspect-ratio: 2 / 3;
                 border-radius: 5px;
                 overflow: hidden;
                 border: 1.5px solid #4c331c;
@@ -698,11 +700,11 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
             }
             .wcStatus {
                 font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-                font-size: clamp(0.7rem, 1.9dvh, 0.78rem);
+                font-size: clamp(0.68rem, 1.9dvh, 0.78rem);
                 color: #d6bc93;
                 text-align: center;
                 line-height: 1.25;
-                min-height: 1.3em;
+                min-height: 2.2em;
             }
             .wcStatus.ok {
                 color: #bef264;
@@ -715,7 +717,7 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
                 justify-content: center;
             }
             .wcActionBtn {
-                padding: 7px 12px;
+                padding: 7px 14px;
                 border-radius: 6px;
                 border: 1.5px solid #5c3d22;
                 background: linear-gradient(180deg, #4b311c 0%, #2a190c 100%);
@@ -735,11 +737,12 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
             }
 
             @media (max-height: 430px) {
-                .wcOuterFrame { padding: 6px; }
-                .wcInnerPanel { padding: 8px 12px 10px; gap: 6px; }
+                .wcOuterFrame { padding: 6px; width: min(430px, 96vw); }
+                .wcInnerPanel { padding: 7px 12px 9px; gap: 5px; }
                 .wcHeader { padding-bottom: 4px; }
-                .wcGrid { width: min(64dvh, 42vw, 240px); }
-                .wcRefImgWrap { width: min(24dvh, 20vw, 92px); }
+                .wcGrid { height: min(64dvh, 234px); max-width: 38vw; }
+                .wcRefImgWrap { height: min(28dvh, 96px); }
+                .wcSideColumn { gap: 5px; }
             }
         </style>
         <div class="wcOuterFrame">
@@ -747,7 +750,7 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
                 <div class="wcHeader">
                     <div>
                         <h3 class="wcTitle" id="wcPuzzleTitle">Cerradura de Monteserín</h3>
-                        <p class="wcHeaderSubtitle">Desliza las piezas una a una hasta formar el emblema.</p>
+                        <p class="wcHeaderSubtitle">Arrastra cada pieza con el dedo hacia el hueco hasta formar el emblema.</p>
                     </div>
                     <button type="button" class="wcCloseBtn" id="wcCloseBtn" aria-label="Cerrar">&times;</button>
                 </div>
@@ -762,7 +765,7 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
                                 <img src="${referenceDataUrl}" alt="Emblema de Monteserín" draggable="false" />
                             </div>
                         </div>
-                        <div class="wcStatus" id="wcStatusText">Toca una pieza junto al hueco.</div>
+                        <div class="wcStatus" id="wcStatusText">Arrastra una pieza contigua al hueco.</div>
                         <div class="wcBtnsRow">
                             <button type="button" class="wcActionBtn" id="wcShuffleBtn">Reiniciar</button>
                         </div>
@@ -779,56 +782,25 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
     const closeBtn = overlay.querySelector('#wcCloseBtn');
     const shuffleBtn = overlay.querySelector('#wcShuffleBtn');
 
-    function renderGrid() {
-        if (!gridEl) return;
-        gridEl.innerHTML = '';
-        gridEl.classList.toggle('solved', solved);
-
-        const emptyIdx = board.indexOf(EMPTY_VAL);
-
-        board.forEach((tileVal, idx) => {
-            if (tileVal === EMPTY_VAL && !solved) {
-                const emptySlot = document.createElement('div');
-                emptySlot.className = 'wcEmpty';
-                gridEl.appendChild(emptySlot);
-                return;
-            }
-
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            const movable = !solved && areAdjacent(idx, emptyIdx);
-            btn.className = `wcTile ${movable ? 'movable' : 'locked'}`;
-            btn.disabled = !movable || solved;
-
-            if (tileUrls && tileUrls[tileVal]) {
-                const img = document.createElement('img');
-                img.className = 'wcTileImg';
-                img.src = tileUrls[tileVal];
-                img.alt = '';
-                img.draggable = false;
-                btn.appendChild(img);
-            } else {
-                const row = Math.floor(tileVal / 3);
-                const col = tileVal % 3;
-                btn.style.backgroundImage = `url("${referenceDataUrl}")`;
-                btn.style.backgroundSize = '300% 300%';
-                btn.style.backgroundPosition = `${col * 50}% ${row * 50}%`;
-            }
-
-            if (movable) {
-                btn.addEventListener('click', () => handleTileClick(idx));
-            }
-            gridEl.appendChild(btn);
-        });
+    function cleanupListeners() {
+        window.removeEventListener('keydown', onKey);
+        window.removeEventListener('pointermove', onWindowPointerMove);
+        window.removeEventListener('pointerup', onWindowPointerUp);
+        window.removeEventListener('pointercancel', onWindowPointerCancel);
     }
 
-    function handleTileClick(tileIdx) {
+    function commitTileSlide(tileIdx) {
         if (solved || isClosing) return;
         const emptyIdx = board.indexOf(EMPTY_VAL);
-        if (!areAdjacent(tileIdx, emptyIdx)) return;
+        if (!areAdjacent(tileIdx, emptyIdx)) {
+            isAnimatingSlide = false;
+            renderGrid();
+            return;
+        }
 
         board[emptyIdx] = board[tileIdx];
         board[tileIdx] = EMPTY_VAL;
+        isAnimatingSlide = false;
         playTileSlideSFX();
 
         if (isBoardSolved(board)) {
@@ -843,6 +815,7 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
             setTimeout(() => {
                 if (isClosing) return;
                 isClosing = true;
+                cleanupListeners();
                 overlay.remove();
                 if (typeof onSolved === 'function') onSolved();
             }, 680);
@@ -852,19 +825,160 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
         renderGrid();
     }
 
+    function onWindowPointerMove(e) {
+        if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+        const dx = e.clientX - activeDrag.startX;
+        const dy = e.clientY - activeDrag.startY;
+        const proj = dx * activeDrag.ux + dy * activeDrag.uy;
+        const progress = Math.max(0, Math.min(1, proj / activeDrag.laneLen));
+        activeDrag.progress = progress;
+        activeDrag.tileEl.style.transform = `translate3d(${(activeDrag.laneDx * progress).toFixed(2)}px, ${(activeDrag.laneDy * progress).toFixed(2)}px, 0)`;
+    }
+
+    function finishActiveDrag(e, isCancel) {
+        if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+        const drag = activeDrag;
+        activeDrag = null;
+
+        try {
+            if (drag.tileEl.hasPointerCapture?.(drag.pointerId)) {
+                drag.tileEl.releasePointerCapture(drag.pointerId);
+            }
+        } catch (_) {}
+
+        drag.tileEl.classList.remove('dragging');
+        drag.emptyEl?.classList.remove('dragTarget');
+
+        const elapsedMs = performance.now() - drag.startTime;
+        const shouldCommit = !isCancel && !solved && !isClosing && (
+            drag.progress >= 0.36 ||
+            (drag.progress >= 0.14 && elapsedMs < 220)
+        );
+
+        if (shouldCommit) {
+            isAnimatingSlide = true;
+            drag.tileEl.style.transition = 'transform 0.09s ease-out';
+            drag.tileEl.style.transform = `translate3d(${drag.laneDx.toFixed(2)}px, ${drag.laneDy.toFixed(2)}px, 0)`;
+            setTimeout(() => {
+                if (isClosing || solved) {
+                    isAnimatingSlide = false;
+                    return;
+                }
+                commitTileSlide(drag.tileIdx);
+            }, 90);
+        } else {
+            drag.tileEl.style.transition = 'transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1)';
+            drag.tileEl.style.transform = 'translate3d(0, 0, 0)';
+        }
+    }
+
+    function onWindowPointerUp(e) {
+        finishActiveDrag(e, false);
+    }
+
+    function onWindowPointerCancel(e) {
+        finishActiveDrag(e, true);
+    }
+
+    function renderGrid() {
+        if (!gridEl) return;
+        gridEl.innerHTML = '';
+        gridEl.classList.toggle('solved', solved);
+
+        const emptyIdx = board.indexOf(EMPTY_VAL);
+        let emptySlotEl = null;
+
+        board.forEach((tileVal, idx) => {
+            if (tileVal === EMPTY_VAL && !solved) {
+                const emptySlot = document.createElement('div');
+                emptySlot.className = 'wcEmpty';
+                emptySlotEl = emptySlot;
+                gridEl.appendChild(emptySlot);
+                return;
+            }
+
+            const tileEl = document.createElement('div');
+            tileEl.setAttribute('role', 'button');
+            tileEl.setAttribute('aria-label', `Pieza ${tileVal + 1}`);
+            const movable = !solved && areAdjacent(idx, emptyIdx);
+            tileEl.className = `wcTile ${movable ? 'movable' : 'locked'}`;
+            tileEl.tabIndex = movable ? 0 : -1;
+
+            if (tileUrls && tileUrls[tileVal]) {
+                const img = document.createElement('img');
+                img.className = 'wcTileImg';
+                img.src = tileUrls[tileVal];
+                img.alt = '';
+                img.draggable = false;
+                tileEl.appendChild(img);
+            } else {
+                const row = Math.floor(tileVal / COLS);
+                const col = tileVal % COLS;
+                tileEl.style.backgroundImage = `url("${referenceDataUrl}")`;
+                tileEl.style.backgroundSize = '200% 300%';
+                tileEl.style.backgroundPosition = `${col * 100}% ${row * 50}%`;
+            }
+
+            if (movable) {
+                tileEl.addEventListener('pointerdown', (e) => {
+                    if (solved || isClosing || activeDrag || isAnimatingSlide) return;
+                    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+                    const currentEmptyEl = emptySlotEl || gridEl.querySelector('.wcEmpty');
+                    if (!currentEmptyEl) return;
+
+                    const tileRect = tileEl.getBoundingClientRect();
+                    const emptyRect = currentEmptyEl.getBoundingClientRect();
+                    const laneDx = emptyRect.left - tileRect.left;
+                    const laneDy = emptyRect.top - tileRect.top;
+                    const laneLen = Math.hypot(laneDx, laneDy);
+                    if (laneLen < 4) return;
+
+                    e.preventDefault();
+                    tileEl.style.transition = 'none';
+                    tileEl.classList.add('dragging');
+                    currentEmptyEl.classList.add('dragTarget');
+                    try {
+                        tileEl.setPointerCapture?.(e.pointerId);
+                    } catch (_) {}
+
+                    activeDrag = {
+                        pointerId: e.pointerId,
+                        tileIdx: idx,
+                        tileEl,
+                        emptyEl: currentEmptyEl,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        startTime: performance.now(),
+                        laneDx,
+                        laneDy,
+                        laneLen,
+                        ux: laneDx / laneLen,
+                        uy: laneDy / laneLen,
+                        progress: 0
+                    };
+                });
+            }
+            gridEl.appendChild(tileEl);
+        });
+    }
+
     function handleClose() {
         if (solved || isClosing) return;
         isClosing = true;
+        activeDrag = null;
+        isAnimatingSlide = false;
+        cleanupListeners();
         overlay.remove();
         if (typeof onCancel === 'function') onCancel();
     }
 
     shuffleBtn?.addEventListener('click', () => {
-        if (solved || isClosing) return;
-        board = createShuffledBoard(22);
+        if (solved || isClosing || activeDrag || isAnimatingSlide) return;
+        board = createInitialBoard();
         playTileSlideSFX();
         if (statusEl) {
-            statusEl.textContent = 'Tablero reiniciado.';
+            statusEl.textContent = 'Posición inicial restaurada.';
             statusEl.classList.remove('ok');
         }
         renderGrid();
@@ -874,40 +988,31 @@ async function openSlidingLogoModal({ onCancel, onSolved }) {
 
     const onKey = (e) => {
         if (e.key === 'Escape') {
-            window.removeEventListener('keydown', onKey);
             handleClose();
         }
     };
     window.addEventListener('keydown', onKey);
+    window.addEventListener('pointermove', onWindowPointerMove);
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerCancel);
 
     renderGrid();
 }
 
 function loadHerbClusterPreview(crateWorldPos, crateScaleY) {
-    return new Promise((resolve) => {
-        const loader = new GLTFLoader();
-        const rawPath = 'assets/models/custom/Manojo_Hierbas.glb';
-        const url = resolveVersionedAssetUrl(rawPath) || rawPath;
-        loader.load(
-            url,
-            (gltf) => {
-                const group = new THREE.Group();
-                const model = gltf.scene || gltf.scenes[0];
-                if (!model) {
-                    resolve(null);
-                    return;
-                }
-                model.scale.setScalar(1.35);
-                group.add(model);
-                group.position.set(crateWorldPos.x, crateWorldPos.y + 0.24 * crateScaleY, crateWorldPos.z);
-                group.visible = false;
-                scene.add(group);
-                resolve(group);
-            },
-            undefined,
-            () => resolve(null)
-        );
-    });
+    return loadCustomGlbAsset('assets/models/custom/Manojo_Hierbas.glb')
+        .then((gltf) => {
+            const group = new THREE.Group();
+            const model = gltf.scene || gltf.scenes[0];
+            if (!model) return null;
+            model.scale.setScalar(1.35);
+            group.add(model);
+            group.position.set(crateWorldPos.x, crateWorldPos.y + 0.24 * crateScaleY, crateWorldPos.z);
+            group.visible = false;
+            scene.add(group);
+            return group;
+        })
+        .catch(() => null);
 }
 
 export function startWoodenCratePuzzle(crateEntry = null) {

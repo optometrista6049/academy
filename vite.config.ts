@@ -5,9 +5,10 @@ import fs from 'fs';
 import crypto from 'crypto';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   const VIRTUAL_REPO_ASSETS_ID = 'virtual:repo-assets';
   const RESOLVED_VIRTUAL_REPO_ASSETS_ID = '\0' + VIRTUAL_REPO_ASSETS_ID;
+  const isProdBuild = command === 'build';
 
   const computeSha256Short = (input: Buffer | string) =>
     crypto.createHash('sha256').update(input).digest('hex').slice(0, 12);
@@ -107,6 +108,78 @@ export default defineConfig(() => {
     };
   };
 
+  const publicDir = path.resolve(__dirname, 'public');
+
+  const isModelAssetCandidate = (entry: Record<string, unknown> | null | undefined): boolean => {
+    if (!entry || typeof entry !== 'object') return false;
+    if (entry.source === 'glb') return true;
+    if (typeof entry.url !== 'string') return false;
+    const raw = entry.url.trim();
+    if (!raw) return false;
+    return /\.(?:glb|gltf)(?:[?#].*)?$/i.test(raw) || /^(?:blob|data):/i.test(raw) || /assets\/models\//i.test(raw);
+  };
+
+  type ModelValidationResult =
+    | { ok: true; relAsset: string; reason?: undefined }
+    | { ok: false; relAsset?: undefined; reason: string };
+
+  const validatePhysicalModelOnDisk = (
+    rawUrl: unknown,
+    snapshot: ReturnType<typeof scanPublicAssetsState>
+  ): ModelValidationResult => {
+    const raw = String(rawUrl || '').trim();
+    if (!raw) {
+      return { ok: false, reason: 'URL de modelo vacía' };
+    }
+    if (/^(?:blob|data):/i.test(raw)) {
+      return { ok: false, reason: 'URL temporal (blob:/data:) no permitida para exportación' };
+    }
+    if (/^https?:\/\//i.test(raw)) {
+      return { ok: false, reason: 'URL externa no permitida; debe residir en public/assets/models/' };
+    }
+
+    const cleaned = raw
+      .split(/[?#]/)[0]
+      .replace(/^\.\//, '')
+      .replace(/^\/+/, '')
+      .replace(/\\/g, '/');
+
+    if (!cleaned || !/\.(?:glb|gltf)$/i.test(cleaned)) {
+      return { ok: false, reason: `Ruta no apunta a un archivo .glb/.gltf (${raw})` };
+    }
+
+    const absTarget = path.resolve(publicDir, cleaned);
+    if (!absTarget.startsWith(publicDir + path.sep)) {
+      return { ok: false, reason: 'Ruta fuera del directorio public/' };
+    }
+
+    const parentDir = path.dirname(absTarget);
+    const exactName = path.basename(absTarget);
+    const existsExactCase =
+      Boolean(snapshot.hashes[cleaned]) &&
+      fs.existsSync(parentDir) &&
+      fs.readdirSync(parentDir).includes(exactName);
+
+    if (!existsExactCase) {
+      return { ok: false, reason: `Falta el archivo físico public/${cleaned} (o difieren mayúsculas/minúsculas)` };
+    }
+
+    if (/\.glb$/i.test(exactName)) {
+      const fd = fs.openSync(absTarget, 'r');
+      try {
+        const header = Buffer.alloc(12);
+        const bytesRead = fs.readSync(fd, header, 0, 12, 0);
+        if (bytesRead < 12 || header.subarray(0, 4).toString('ascii') !== 'glTF') {
+          return { ok: false, reason: `public/${cleaned} no es un binario .glb válido (cabecera glTF ausente)` };
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+
+    return { ok: true, relAsset: cleaned };
+  };
+
   const baselineRepoAssets = scanPublicAssetsState();
 
   return {
@@ -141,6 +214,137 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
             this.warn(
               `[RepoAssets] docs_manifest.json referencia archivos ausentes en public/assets/docs/: ${missingManifestDocs.join(', ')}`
             );
+          }
+
+          // Validar que cada modelo .glb/.gltf referenciado en src/, manifiestos del escenario y catálogo exista en public/ (case-sensitive y sin blob:/data:)
+          const srcDir = path.resolve(__dirname, 'src');
+          const referencedModels = new Map<string, Set<string>>();
+          const modelRefRegex = /['"`](?:\.?\/)?(assets\/models\/[A-Za-z0-9_./-]+\.(?:glb|gltf))['"`]/g;
+
+          const scanSourceForModels = (dir: string) => {
+            if (!fs.existsSync(dir)) return;
+            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, ent.name);
+              if (ent.isDirectory()) {
+                scanSourceForModels(full);
+              } else if (ent.isFile() && /\.(js|ts|jsx|tsx)$/i.test(ent.name)) {
+                try {
+                  const text = fs.readFileSync(full, 'utf8');
+                  let match: RegExpExecArray | null;
+                  modelRefRegex.lastIndex = 0;
+                  while ((match = modelRefRegex.exec(text)) !== null) {
+                    const relAsset = match[1];
+                    if (!referencedModels.has(relAsset)) {
+                      referencedModels.set(relAsset, new Set());
+                    }
+                    referencedModels.get(relAsset)!.add(path.relative(__dirname, full).replace(/\\/g, '/'));
+                  }
+                } catch (_) {}
+              }
+            }
+          };
+
+          scanSourceForModels(srcDir);
+
+          const modelIssues: string[] = [];
+          for (const [relAsset, sources] of referencedModels.entries()) {
+            const check = validatePhysicalModelOnDisk(relAsset, snapshot);
+            if (!check.ok) {
+              modelIssues.push(`${check.reason} (referenciado en ${Array.from(sources).join(', ')})`);
+            }
+          }
+
+          const validateManifestEntries = (entries: unknown, label: string) => {
+            if (!Array.isArray(entries)) return;
+            for (const item of entries) {
+              if (!item || typeof item !== 'object') continue;
+              const rec = item as Record<string, unknown>;
+              if (!isModelAssetCandidate(rec)) continue;
+              const check = validatePhysicalModelOnDisk(rec.url, snapshot);
+              if (!check.ok) {
+                const name = String(rec.name || rec.id || 'sin-nombre');
+                modelIssues.push(`${label} -> "${name}" (${String(rec.url || 'sin URL')}): ${check.reason}`);
+              }
+            }
+          };
+
+          const inspectJsonManifest = (relPath: string, arrayKey: 'objects' | 'items') => {
+            const absPath = path.resolve(__dirname, relPath);
+            if (!fs.existsSync(absPath)) return;
+            try {
+              const parsed = JSON.parse(fs.readFileSync(absPath, 'utf8'));
+              const list = Array.isArray(parsed) ? parsed : parsed?.[arrayKey];
+              validateManifestEntries(list, relPath);
+            } catch (err) {
+              modelIssues.push(`${relPath}: JSON inválido (${String(err)})`);
+            }
+          };
+
+          const extractJsonArrayAfterExport = (text: string, exportName: string): string | null => {
+            const declMatch = text.match(new RegExp(`export\\s+const\\s+${exportName}\\s*=\\s*\\[`));
+            if (!declMatch || declMatch.index === undefined) return null;
+            const startIdx = declMatch.index + declMatch[0].length - 1;
+            let depth = 0;
+            let inString = false;
+            let escaped = false;
+            for (let i = startIdx; i < text.length; i++) {
+              const ch = text[i];
+              if (inString) {
+                if (escaped) {
+                  escaped = false;
+                } else if (ch === '\\') {
+                  escaped = true;
+                } else if (ch === '"') {
+                  inString = false;
+                }
+                continue;
+              }
+              if (ch === '"') {
+                inString = true;
+              } else if (ch === '[') {
+                depth++;
+              } else if (ch === ']') {
+                depth--;
+                if (depth === 0) {
+                  return text.slice(startIdx, i + 1);
+                }
+              }
+            }
+            return null;
+          };
+
+          const inspectJsExportArray = (relPath: string, exportName: string) => {
+            const absPath = path.resolve(__dirname, relPath);
+            if (!fs.existsSync(absPath)) return;
+            try {
+              const text = fs.readFileSync(absPath, 'utf8');
+              const jsonSlice = extractJsonArrayAfterExport(text, exportName);
+              if (jsonSlice) {
+                const parsed = JSON.parse(jsonSlice);
+                validateManifestEntries(parsed, `${relPath} (${exportName})`);
+              } else {
+                modelIssues.push(`${relPath} (${exportName}): no se encontró el array exportado`);
+              }
+            } catch (err) {
+              modelIssues.push(`${relPath} (${exportName}): no se pudo validar (${String(err)})`);
+            }
+          };
+
+          inspectJsExportArray('src/systems/worldObjectsDefaults.js', 'DEFAULT_PLACED_WORLD_OBJECTS');
+          inspectJsonManifest('public/assets/data/world_placed_objects.json', 'objects');
+          inspectJsonManifest('assets/data/world_placed_objects.json', 'objects');
+
+          inspectJsExportArray('src/systems/customItemStorage.js', 'DEFAULT_3D_PRESETS');
+          inspectJsonManifest('public/assets/data/custom_3d_items.json', 'items');
+          inspectJsonManifest('assets/data/custom_3d_items.json', 'items');
+
+          if (modelIssues.length > 0) {
+            const msg = `[RepoAssets] Problemas con modelos 3D para exportación/GitHub Pages:\n - ${modelIssues.join('\n - ')}`;
+            if (isProdBuild) {
+              this.error(msg);
+            } else {
+              this.warn(msg);
+            }
           }
         }
       },
@@ -346,12 +550,35 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
                   res.setHeader('Content-Type', 'application/json');
                   return res.end(JSON.stringify({ error: 'filename inválido (solo se permiten .glb o .gltf)' }));
                 }
-                fs.mkdirSync(publicCustomDir, { recursive: true });
-
                 const buffer = Buffer.from(
                   base64Data.replace(/^data:.*?;base64,/, ''),
                   'base64'
                 );
+                if (!buffer.length || buffer.length > 50 * 1024 * 1024) {
+                  res.statusCode = 400;
+                  res.setHeader('Content-Type', 'application/json');
+                  return res.end(JSON.stringify({ error: 'Archivo vacío o superior a 50 MB' }));
+                }
+                if (safeName.toLowerCase().endsWith('.glb')) {
+                  if (buffer.length < 12 || buffer.subarray(0, 4).toString('ascii') !== 'glTF') {
+                    res.statusCode = 400;
+                    res.setHeader('Content-Type', 'application/json');
+                    return res.end(JSON.stringify({ error: 'El archivo .glb no tiene una cabecera binaria glTF válida' }));
+                  }
+                } else {
+                  try {
+                    const gltfJson = JSON.parse(buffer.toString('utf8'));
+                    if (!gltfJson || typeof gltfJson !== 'object') {
+                      throw new Error('JSON glTF inválido');
+                    }
+                  } catch {
+                    res.statusCode = 400;
+                    res.setHeader('Content-Type', 'application/json');
+                    return res.end(JSON.stringify({ error: 'El archivo .gltf no contiene un JSON válido' }));
+                  }
+                }
+
+                fs.mkdirSync(publicCustomDir, { recursive: true });
                 const publicFilePath = path.resolve(publicCustomDir, safeName);
                 fs.writeFileSync(publicFilePath, buffer);
 
@@ -1335,6 +1562,59 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
                 const { layout, placedObjects, customItems } = JSON.parse(body || '{}');
                 const bakedAt = Date.now();
 
+                const normalizeBakedUrl = (rawUrl: unknown) => {
+                  if (typeof rawUrl !== 'string') return rawUrl;
+                  const t = rawUrl.trim();
+                  if (t.startsWith('/assets/')) return '.' + t;
+                  if (t.startsWith('assets/')) return './' + t;
+                  return t;
+                };
+                const defaultsPath = path.resolve(__dirname, 'src/systems/worldObjectsDefaults.js');
+                const objectsList = (Array.isArray(placedObjects) ? placedObjects : []).map((obj: Record<string, unknown>) =>
+                  obj && typeof obj === 'object' && typeof obj.url === 'string'
+                    ? { ...obj, url: normalizeBakedUrl(obj.url) }
+                    : obj
+                );
+                const normalizedCustomItems = Array.isArray(customItems)
+                  ? customItems.map((item: Record<string, unknown>) =>
+                      item && typeof item === 'object' && typeof item.url === 'string'
+                        ? { ...item, url: normalizeBakedUrl(item.url) }
+                        : item
+                    )
+                  : null;
+
+                // Validar estrictamente antes de hornear que ningún modelo sea temporal (blob:/data:) ni falte en public/
+                const snapshot = scanPublicAssetsState();
+                const invalidBakeIssues: string[] = [];
+                for (const obj of objectsList) {
+                  if (!obj || typeof obj !== 'object') continue;
+                  const rec = obj as Record<string, unknown>;
+                  if (!isModelAssetCandidate(rec)) continue;
+                  const check = validatePhysicalModelOnDisk(rec.url, snapshot);
+                  if (!check.ok) {
+                    invalidBakeIssues.push(`Escenario "${String(rec.name || rec.id || 'objeto')}": ${check.reason}`);
+                  }
+                }
+                if (normalizedCustomItems) {
+                  for (const item of normalizedCustomItems) {
+                    if (!item || typeof item !== 'object') continue;
+                    const rec = item as Record<string, unknown>;
+                    if (!isModelAssetCandidate(rec)) continue;
+                    const check = validatePhysicalModelOnDisk(rec.url, snapshot);
+                    if (!check.ok) {
+                      invalidBakeIssues.push(`Catálogo "${String(rec.name || rec.id || 'item')}": ${check.reason}`);
+                    }
+                  }
+                }
+                if (invalidBakeIssues.length > 0) {
+                  res.statusCode = 400;
+                  res.setHeader('Content-Type', 'application/json');
+                  return res.end(JSON.stringify({
+                    success: false,
+                    error: `No se puede hornear el mundo porque faltan modelos físicos en public/ o hay URLs temporales:\n- ${invalidBakeIssues.join('\n- ')}`
+                  }));
+                }
+
                 // 1. Hornear DEFAULT_WORLD_LAYOUT directamente en src/systems/worldLayoutSystem.js
                 const layoutPath = path.resolve(__dirname, 'src/systems/worldLayoutSystem.js');
                 const bakedLayout = layout && typeof layout === 'object'
@@ -1352,19 +1632,6 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
                 }
 
                 // 2. Hornear DEFAULT_PLACED_WORLD_OBJECTS + timestamp en src/systems/worldObjectsDefaults.js
-                const normalizeBakedUrl = (rawUrl: unknown) => {
-                  if (typeof rawUrl !== 'string') return rawUrl;
-                  const t = rawUrl.trim();
-                  if (t.startsWith('/assets/')) return '.' + t;
-                  if (t.startsWith('assets/')) return './' + t;
-                  return t;
-                };
-                const defaultsPath = path.resolve(__dirname, 'src/systems/worldObjectsDefaults.js');
-                const objectsList = (Array.isArray(placedObjects) ? placedObjects : []).map((obj: Record<string, unknown>) =>
-                  obj && typeof obj === 'object' && typeof obj.url === 'string'
-                    ? { ...obj, url: normalizeBakedUrl(obj.url) }
-                    : obj
-                );
                 const formattedObjects = JSON.stringify(objectsList, null, 4);
                 const defaultsCode = `/* ======================================================
    MONTESERIN ACADEMY - DEFAULT WORLD OBJECTS MANIFEST
@@ -1381,7 +1648,7 @@ export const DEFAULT_PLACED_WORLD_OBJECTS = ${formattedObjects};
 
                 // 3. Hornear DEFAULT_3D_PRESETS + timestamp en src/systems/customItemStorage.js
                 const customStoragePath = path.resolve(__dirname, 'src/systems/customItemStorage.js');
-                const hasCustomItems = Array.isArray(customItems);
+                const hasCustomItems = Array.isArray(normalizedCustomItems);
                 if (hasCustomItems && fs.existsSync(customStoragePath)) {
                   let storageContent = fs.readFileSync(customStoragePath, 'utf8');
                   const presetsRegex = /\/\/ BAKE_DEFAULT_3D_PRESETS_START[\s\S]*?\/\/ BAKE_DEFAULT_3D_PRESETS_END/;
@@ -1391,7 +1658,7 @@ export const DEFAULT_PLACED_WORLD_OBJECTS = ${formattedObjects};
                   const bakedPresetsBlock = `// BAKE_DEFAULT_3D_PRESETS_START
 export const DEFAULT_3D_PRESETS_UPDATED_AT = ${bakedAt};
 
-export const DEFAULT_3D_PRESETS = ${JSON.stringify(customItems, null, 4)};
+export const DEFAULT_3D_PRESETS = ${JSON.stringify(normalizedCustomItems, null, 4)};
 // BAKE_DEFAULT_3D_PRESETS_END`;
                   storageContent = storageContent.replace(presetsRegex, bakedPresetsBlock);
                   fs.writeFileSync(customStoragePath, storageContent, 'utf8');
@@ -1414,7 +1681,7 @@ export const DEFAULT_3D_PRESETS = ${JSON.stringify(customItems, null, 4)};
                 fs.writeFileSync(path.resolve(publicDataDir, 'world_placed_objects.json'), oStr, 'utf8');
 
                 if (hasCustomItems) {
-                  const cStr = JSON.stringify({ items: customItems, updatedAt: bakedAt }, null, 2);
+                  const cStr = JSON.stringify({ items: normalizedCustomItems, updatedAt: bakedAt }, null, 2);
                   fs.writeFileSync(path.resolve(dataDir, 'custom_3d_items.json'), cStr, 'utf8');
                   fs.writeFileSync(path.resolve(publicDataDir, 'custom_3d_items.json'), cStr, 'utf8');
                 }

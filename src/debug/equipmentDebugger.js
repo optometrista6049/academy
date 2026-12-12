@@ -29,6 +29,7 @@ import {
 } from '../systems/worldObjectsManager.js';
 import { resolveVersionedAssetUrl } from '../systems/repoAssetResolver.js';
 import { showDevToast } from './devPanel.js';
+import { showDevModalDialog } from './devModalDialog.js';
 
 let previewScene = null;
 let previewCamera = null;
@@ -1147,53 +1148,79 @@ function setupEquipEvents() {
     uploadedModelsListener = () => refreshCustomItemsGrid();
     window.addEventListener('uploadedModelsUpdated', uploadedModelsListener);
 
-    // 3. Cargar .GLB externo desde PC con persistencia automática en Biblioteca Única
+    // 3. Cargar .GLB externo desde PC con persistencia obligatoria en disco (public/assets/models/custom/)
     const glbInput = document.getElementById('devEquipGlbInput');
     if (glbInput) {
         glbInput.onchange = async (e) => {
             const file = e.target.files && e.target.files[0];
             if (!file) return;
 
-            const blobUrl = URL.createObjectURL(file);
-            const loader = new GLTFLoader();
-            loader.load(blobUrl, async (gltf) => {
-                URL.revokeObjectURL(blobUrl);
-                const model = gltf.scene || gltf.scenes[0];
-                normalizeEquippedGlbModel(model);
-
-                equipCurrentItemInPreview(model);
-                const scalePayload = isUniformScale ? currentTransform.scale : { ...currentTransform.scaleAxes };
-                equipInGameItem(currentSocket, model.clone(), {
-                    position: currentTransform.position,
-                    rotation: currentTransform.rotation,
-                    scale: scalePayload
-                });
-
-                try {
-                    const res = await uploadLocalModelToServer(file);
-                    const modelUrl = normalizeCustomModelUrl(res?.url || `./assets/models/custom/${res?.filename || file.name}`);
-                    const modelId = `model_${res?.filename || file.name}`;
-                    registerUploadedModel({
-                        id: modelId,
-                        filename: res?.filename || file.name,
-                        name: file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
-                        icon: '🧊',
-                        socket: currentSocket,
-                        size: file.size || 0,
-                        url: modelUrl,
-                        uploadedAt: Date.now()
-                    });
-                    currentSelectedItemId = modelId;
-                    syncActiveButtonsInUI();
-                    showDevToast(`✅ "${file.name}" acoplado y guardado en Biblioteca Única.`);
-                } catch (_) {
-                    showDevToast(`✅ "${file.name}" acoplado en vista previa.`);
+            showDevToast(`⏳ Guardando "${file.name}" en disco...`);
+            try {
+                const res = await uploadLocalModelToServer(file);
+                if (!res?.persistedToDisk || res?.fromLocalCache) {
+                    throw new Error(`No se confirmó el guardado en disco de "${file.name}".`);
                 }
-            }, undefined, () => {
-                URL.revokeObjectURL(blobUrl);
-                showDevToast(`⚠️ No se pudo leer el archivo .GLB "${file.name}".`);
-            });
-            e.target.value = '';
+
+                const modelUrl = normalizeCustomModelUrl(res?.url || `./assets/models/custom/${res?.filename || file.name}`);
+                const versionedUrl = resolveVersionedAssetUrl(modelUrl) || modelUrl;
+                const sep = versionedUrl.includes('?') ? '&' : '?';
+                const loader = new GLTFLoader();
+
+                await new Promise((resolve, reject) => {
+                    loader.load(
+                        `${versionedUrl}${sep}v=${Date.now()}`,
+                        (gltf) => {
+                            const model = gltf.scene || gltf.scenes[0];
+                            if (!model) {
+                                reject(new Error('El archivo no contiene una escena 3D válida.'));
+                                return;
+                            }
+                            normalizeEquippedGlbModel(model);
+
+                            equipCurrentItemInPreview(model);
+                            const scalePayload = isUniformScale ? currentTransform.scale : { ...currentTransform.scaleAxes };
+                            equipInGameItem(currentSocket, model.clone(), {
+                                position: currentTransform.position,
+                                rotation: currentTransform.rotation,
+                                scale: scalePayload
+                            });
+
+                            const modelId = `model_${res?.filename || file.name}`;
+                            registerUploadedModel({
+                                id: modelId,
+                                filename: res?.filename || file.name,
+                                name: file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
+                                icon: '🧊',
+                                socket: currentSocket,
+                                size: file.size || 0,
+                                url: modelUrl,
+                                uploadedAt: Date.now()
+                            });
+                            currentSelectedItemId = modelId;
+                            syncActiveButtonsInUI();
+                            showDevToast(`✅ "${file.name}" guardado en disco y acoplado.`);
+                            resolve();
+                        },
+                        undefined,
+                        () => reject(new Error(`No se pudo cargar "${file.name}" tras guardarlo en disco.`))
+                    );
+                });
+            } catch (err) {
+                console.error('[EquipmentDebugger] Subida cancelada al no confirmarse en disco:', err);
+                showDevModalDialog({
+                    title: '❌ Subida cancelada (no guardado en disco)',
+                    message: `
+                        <p style="margin:0 0 10px;">El modelo <strong>${escapeHtml(file.name)}</strong> no se pudo persistir en <code>public/assets/models/custom/</code>, por lo que no se ha acoplado ni registrado.</p>
+                        <p style="margin:0; font-size:0.82rem; color:#fca5a5;">${escapeHtml(err?.message || 'Error desconocido al escribir en disco.')}</p>
+                    `,
+                    confirmText: 'Entendido',
+                    cancelText: 'Cerrar',
+                    isDanger: true
+                });
+            } finally {
+                e.target.value = '';
+            }
         };
     }
 

@@ -388,6 +388,9 @@ function setupWorldEditorEvents(container) {
 
             try {
                 const serverRes = await uploadLocalModelToServer(file);
+                if (!serverRes?.persistedToDisk || serverRes?.fromLocalCache) {
+                    throw new Error(`No se confirmó el guardado en disco de "${file.name}".`);
+                }
                 const modelUrl = serverRes.url;
 
                 registerUploadedModel({
@@ -399,21 +402,22 @@ function setupWorldEditorEvents(container) {
                     uploadedAt: Date.now()
                 });
 
-                showDevToast(`✅ Modelo "${file.name}" guardado en la Biblioteca Única`);
+                showDevToast(`✅ Modelo "${file.name}" guardado en disco y en la Biblioteca Única`);
                 renderWorldEditorTab(container);
             } catch (err) {
-                console.warn('[WorldEditorTab] Error al subir al servidor, usando fallback Blob:', err);
-                const blobUrl = URL.createObjectURL(file);
-                registerUploadedModel({
-                    id: `blob_${Date.now()}`,
-                    filename: file.name,
-                    name: file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
-                    icon: '🧊',
-                    url: blobUrl,
-                    uploadedAt: Date.now()
+                console.error('[WorldEditorTab] Subida cancelada al no confirmarse en disco:', err);
+                showDevModalDialog({
+                    title: '❌ Subida cancelada (no guardado en disco)',
+                    message: `
+                        <p style="margin:0 0 10px;">El modelo <strong>${escapeHtml(file.name)}</strong> no se guardó porque no pudo escribirse en <code>public/assets/models/custom/</code>.</p>
+                        <p style="margin:0; font-size:0.82rem; color:#fca5a5;">${escapeHtml(err?.message || 'Error desconocido al escribir en disco.')}</p>
+                    `,
+                    confirmText: 'Entendido',
+                    cancelText: 'Cerrar',
+                    isDanger: true
                 });
-                showDevToast(`✅ Modelo "${file.name}" cargado localmente con éxito`);
-                renderWorldEditorTab(container);
+            } finally {
+                e.target.value = '';
             }
         };
     }

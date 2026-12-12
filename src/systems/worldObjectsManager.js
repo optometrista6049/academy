@@ -1773,21 +1773,36 @@ export function getActiveWorldMeshes() {
 export async function uploadLocalModelToServer(file) {
     if (!file) throw new Error('No se seleccionó ningún archivo');
 
+    if (!isViteDevServerRuntime()) {
+        throw new Error(
+            `No se puede subir "${file.name}" desde una vista estática o GitHub Pages. Abre la vista previa de desarrollo del chat (ais-dev) para guardar el archivo físicamente en public/assets/models/custom/ y que pueda exportarse a GitHub.`
+        );
+    }
+
+    const lowerName = String(file.name || '').toLowerCase();
+    if (!lowerName.endsWith('.glb') && !lowerName.endsWith('.gltf')) {
+        throw new Error(`Formato no compatible para "${file.name}". Solo se admiten archivos .glb o .gltf.`);
+    }
+
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = async (e) => {
             try {
                 const base64Data = e.target.result;
+                if (typeof base64Data !== 'string' || !base64Data.includes('base64,')) {
+                    throw new Error(`No se pudo leer el contenido binario de "${file.name}".`);
+                }
+
+                if (lowerName.endsWith('.glb')) {
+                    const b64Payload = base64Data.slice(base64Data.indexOf('base64,') + 7, base64Data.indexOf('base64,') + 31);
+                    const binHead = atob(b64Payload);
+                    if (binHead.slice(0, 4) !== 'glTF') {
+                        throw new Error(`"${file.name}" no tiene una cabecera binaria .glb válida (glTF).`);
+                    }
+                }
+
                 const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
                 const modelUrl = `./assets/models/custom/${safeName}`;
-
-                // Guardar de inmediato en la base de datos IndexedDB local
-                try {
-                    await storeGlbInLocalCache(modelUrl, base64Data, file.name);
-                    await storeGlbInLocalCache(safeName, base64Data, file.name);
-                } catch (cacheErr) {
-                    console.warn('[WorldObjectsManager] Advertencia guardando en caché IndexedDB:', cacheErr);
-                }
 
                 const response = await fetch('/api/upload-custom-model', {
                     method: 'POST',
@@ -1798,22 +1813,52 @@ export async function uploadLocalModelToServer(file) {
                     })
                 });
 
-                if (response.ok) {
-                    const json = await response.json();
-                    if (json.url) {
-                        json.url = normalizeCustomModelUrl(json.url);
-                    }
-                    resolve(json);
-                } else {
-                    const err = await response.json().catch(() => ({}));
-                    console.warn('[WorldObjectsManager] Servidor no pudo persistir a disco, utilizando caché local IndexedDB:', err);
-                    resolve({
-                        success: true,
-                        url: modelUrl,
-                        filename: safeName,
-                        fromLocalCache: true
-                    });
+                const ctype = (response.headers.get('content-type') || '').toLowerCase();
+                if (!response.ok || !ctype.includes('application/json')) {
+                    const err = ctype.includes('application/json')
+                        ? await response.json().catch(() => ({}))
+                        : {};
+                    throw new Error(
+                        err?.error ||
+                        `El servidor rechazó la escritura física de "${file.name}" en public/assets/models/custom/ (HTTP ${response.status}).`
+                    );
                 }
+
+                const json = await response.json();
+                const finalUrl = json.url ? normalizeCustomModelUrl(json.url) : modelUrl;
+                const finalFilename = json.filename || safeName;
+                const resolvedCheckUrl = resolveVersionedAssetUrl(finalUrl) || finalUrl;
+
+                let persistedToDisk = false;
+                try {
+                    const sep = resolvedCheckUrl.includes('?') ? '&' : '?';
+                    const headRes = await fetch(`${resolvedCheckUrl}${sep}v=${Date.now()}`, {
+                        method: 'HEAD',
+                        cache: 'no-store'
+                    });
+                    const headCtype = (headRes.headers.get('content-type') || '').toLowerCase();
+                    persistedToDisk = headRes.ok && !headCtype.includes('text/html');
+                } catch (_) {
+                    persistedToDisk = false;
+                }
+
+                if (!persistedToDisk) {
+                    throw new Error(
+                        `El servidor no confirmó la lectura física de "${finalFilename}" en public/assets/models/custom/. Subida cancelada para evitar modelos que no viajen a GitHub.`
+                    );
+                }
+
+                // Limpiar posibles copias antiguas en IndexedDB para mantener disco como fuente única
+                deleteGlbFromLocalCache(finalUrl).catch(() => {});
+                deleteGlbFromLocalCache(finalFilename).catch(() => {});
+
+                resolve({
+                    ...json,
+                    url: finalUrl,
+                    filename: finalFilename,
+                    persistedToDisk: true,
+                    fromLocalCache: false
+                });
             } catch (err) {
                 reject(err);
             }
