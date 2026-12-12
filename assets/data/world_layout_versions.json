@@ -1,9 +1,237 @@
 [
   {
-    "id": "layout_ver_1795079418213",
+    "id": "layout_ver_1797103367751",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1795079418213,
-    "dateStr": "19/11/2026 10:10:18",
+    "timestamp": 1797103367751,
+    "dateStr": "12/12/2026 20:22:47",
+    "layout": {
+      "playerSpawn": {
+        "x": 0,
+        "z": 0,
+        "rotationY": -2.289626
+      },
+      "npcs": {
+        "Panda": {
+          "x": 16,
+          "z": 14,
+          "rotationY": 0,
+          "scale": 1.8
+        },
+        "Alto": {
+          "x": 206.97917252483347,
+          "z": -196.05004522154618,
+          "rotationY": 4.128839038188898,
+          "scale": 2.7
+        },
+        "Telerín": {
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
+          "rotationY": 0,
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
+        },
+        "Telerón": {
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
+        }
+      },
+      "furniture": {
+        "mueble": {
+          "x": 14.77,
+          "z": 23.26,
+          "rotationY": 3.14159,
+          "scale": 1
+        }
+      },
+      "hiddenProcedural": {
+        "trees": [
+          {
+            "id": "trees_6_idx_1",
+            "archIdx": 6,
+            "geoType": 0,
+            "instanceIdx": 1,
+            "x": 194.54,
+            "z": -188.57
+          }
+        ],
+        "rocks": [
+          {
+            "id": "rocks_0_idx_11",
+            "archIdx": 0,
+            "geoType": "dodecaedro",
+            "instanceIdx": 11,
+            "x": -113.78,
+            "z": 7.09
+          }
+        ]
+      },
+      "updatedAt": 1797103367346
+    }
+  },
+  {
+    "id": "layout_ver_1797103104127",
+    "name": "Fijado en Código (Git)",
+    "timestamp": 1797103104127,
+    "dateStr": "12/12/2026 20:18:24",
+    "layout": {
+      "playerSpawn": {
+        "x": 0,
+        "z": 0,
+        "rotationY": -2.289626
+      },
+      "npcs": {
+        "Panda": {
+          "x": 16,
+          "z": 14,
+          "rotationY": 0,
+          "scale": 1.8
+        },
+        "Alto": {
+          "x": 206.97917252483347,
+          "z": -196.05004522154618,
+          "rotationY": 4.128839038188898,
+          "scale": 2.7
+        },
+        "Telerín": {
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
+          "rotationY": 0,
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
+        },
+        "Telerón": {
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
+        }
+      },
+      "furniture": {
+        "mueble": {
+          "x": 14.77,
+          "z": 23.26,
+          "rotationY": 3.14159,
+          "scale": 1
+        }
+      },
+      "hiddenProcedural": {
+        "trees": [
+          {
+            "id": "trees_6_idx_1",
+            "archIdx": 6,
+            "geoType": 0,
+            "instanceIdx": 1,
+            "x": 194.54,
+            "z": -188.57
+          }
+        ],
+        "rocks": [
+          {
+            "id": "rocks_0_idx_11",
+            "archIdx": 0,
+            "geoType": "dodecaedro",
+            "instanceIdx": 11,
+            "x": -113.78,
+            "z": 7.09
+          }
+        ]
+      },
+      "updatedAt": 1797103103982
+    }
+  },
+  {
+    "id": "layout_ver_1797102419541",
+    "name": "Fijado en Código (Git)",
+    "timestamp": 1797102419541,
+    "dateStr": "12/12/2026 20:06:59",
+    "layout": {
+      "playerSpawn": {
+        "x": 0,
+        "z": 0,
+        "rotationY": -2.289626
+      },
+      "npcs": {
+        "Panda": {
+          "x": 16,
+          "z": 14,
+          "rotationY": 0,
+          "scale": 1.8
+        },
+        "Alto": {
+          "x": 206.97917252483347,
+          "z": -196.05004522154618,
+          "rotationY": 4.128839038188898,
+          "scale": 2.7
+        },
+        "Telerín": {
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
+          "rotationY": 0,
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
+        },
+        "Telerón": {
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
+        }
+      },
+      "furniture": {
+        "mueble": {
+          "x": 14.77,
+          "z": 23.26,
+          "rotationY": 3.14159,
+          "scale": 1
+        }
+      },
+      "hiddenProcedural": {
+        "trees": [
+          {
+            "id": "trees_6_idx_1",
+            "archIdx": 6,
+            "geoType": 0,
+            "instanceIdx": 1,
+            "x": 194.54,
+            "z": -188.57
+          }
+        ],
+        "rocks": [
+          {
+            "id": "rocks_0_idx_11",
+            "archIdx": 0,
+            "geoType": "dodecaedro",
+            "instanceIdx": 11,
+            "x": -113.78,
+            "z": 7.09
+          }
+        ]
+      },
+      "updatedAt": 1797102419418
+    }
+  },
+  {
+    "id": "layout_ver_1797060861512",
+    "name": "Fijado en Código (Git)",
+    "timestamp": 1797060861512,
+    "dateStr": "12/12/2026 8:34:21",
     "layout": {
       "playerSpawn": {
         "x": 0,
@@ -24,16 +252,22 @@
           "scale": 2.7
         },
         "Telerín": {
-          "x": -4,
-          "z": 2,
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
           "rotationY": 0,
-          "scale": 1.8
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
         },
         "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
         }
       },
       "furniture": {
@@ -66,14 +300,14 @@
           }
         ]
       },
-      "updatedAt": 1795079418188
+      "updatedAt": 1797060860457
     }
   },
   {
-    "id": "layout_ver_1795079418206",
-    "name": "Guardado desde Modo Dios",
-    "timestamp": 1795079418206,
-    "dateStr": "19/11/2026 10:10:18",
+    "id": "layout_ver_1797060700916",
+    "name": "Fijado en Código (Git)",
+    "timestamp": 1797060700916,
+    "dateStr": "12/12/2026 8:31:40",
     "layout": {
       "playerSpawn": {
         "x": 0,
@@ -94,16 +328,22 @@
           "scale": 2.7
         },
         "Telerín": {
-          "x": -4,
-          "z": 2,
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
           "rotationY": 0,
-          "scale": 1.8
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
         },
         "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
         }
       },
       "furniture": {
@@ -136,14 +376,14 @@
           }
         ]
       },
-      "updatedAt": 1795079418188
+      "updatedAt": 1797060699869
     }
   },
   {
-    "id": "layout_ver_1795079163440",
+    "id": "layout_ver_1797060611487",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1795079163440,
-    "dateStr": "19/11/2026 10:06:03",
+    "timestamp": 1797060611487,
+    "dateStr": "12/12/2026 8:30:11",
     "layout": {
       "playerSpawn": {
         "x": 0,
@@ -164,16 +404,22 @@
           "scale": 2.7
         },
         "Telerín": {
-          "x": -4,
-          "z": 2,
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
           "rotationY": 0,
-          "scale": 1.8
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
         },
         "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
         }
       },
       "furniture": {
@@ -206,14 +452,14 @@
           }
         ]
       },
-      "updatedAt": 1795079163431
+      "updatedAt": 1797060610441
     }
   },
   {
-    "id": "layout_ver_1795079163438",
-    "name": "Guardado desde Modo Dios",
-    "timestamp": 1795079163438,
-    "dateStr": "19/11/2026 10:06:03",
+    "id": "layout_ver_1796886712386",
+    "name": "Fijado en Código (Git)",
+    "timestamp": 1796886712386,
+    "dateStr": "10/12/2026 8:11:52",
     "layout": {
       "playerSpawn": {
         "x": 0,
@@ -234,16 +480,22 @@
           "scale": 2.7
         },
         "Telerín": {
-          "x": -4,
-          "z": 2,
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
           "rotationY": 0,
-          "scale": 1.8
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
         },
         "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
         }
       },
       "furniture": {
@@ -276,14 +528,14 @@
           }
         ]
       },
-      "updatedAt": 1795079163431
+      "updatedAt": 1796886710754
     }
   },
   {
-    "id": "layout_ver_1794983929320",
+    "id": "layout_ver_1796886385762",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1794983929320,
-    "dateStr": "18/11/2026 7:38:49",
+    "timestamp": 1796886385762,
+    "dateStr": "10/12/2026 8:06:25",
     "layout": {
       "playerSpawn": {
         "x": 0,
@@ -304,16 +556,22 @@
           "scale": 2.7
         },
         "Telerín": {
-          "x": -4,
-          "z": 2,
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
           "rotationY": 0,
-          "scale": 1.8
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
         },
         "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
         }
       },
       "furniture": {
@@ -346,14 +604,14 @@
           }
         ]
       },
-      "updatedAt": 1794983929312
+      "updatedAt": 1796886384060
     }
   },
   {
-    "id": "layout_ver_1794983929319",
-    "name": "Guardado desde Modo Dios",
-    "timestamp": 1794983929319,
-    "dateStr": "18/11/2026 7:38:49",
+    "id": "layout_ver_1796886143660",
+    "name": "Fijado en Código (Git)",
+    "timestamp": 1796886143660,
+    "dateStr": "10/12/2026 8:02:23",
     "layout": {
       "playerSpawn": {
         "x": 0,
@@ -374,16 +632,22 @@
           "scale": 2.7
         },
         "Telerín": {
-          "x": -4,
-          "z": 2,
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
           "rotationY": 0,
-          "scale": 1.8
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
         },
         "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
         }
       },
       "furniture": {
@@ -416,14 +680,14 @@
           }
         ]
       },
-      "updatedAt": 1794983929312
+      "updatedAt": 1796886142032
     }
   },
   {
-    "id": "layout_ver_1794983612898",
+    "id": "layout_ver_1796885937069",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1794983612898,
-    "dateStr": "18/11/2026 7:33:32",
+    "timestamp": 1796885937069,
+    "dateStr": "10/12/2026 7:58:57",
     "layout": {
       "playerSpawn": {
         "x": 0,
@@ -438,22 +702,28 @@
           "scale": 1.8
         },
         "Alto": {
-          "x": 211.13501029049965,
-          "z": -190.60836213042106,
-          "rotationY": 1.249045772398254,
+          "x": 206.97917252483347,
+          "z": -196.05004522154618,
+          "rotationY": 4.128839038188898,
           "scale": 2.7
         },
         "Telerín": {
-          "x": -4,
-          "z": 2,
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
           "rotationY": 0,
-          "scale": 1.8
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
         },
         "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
         }
       },
       "furniture": {
@@ -486,14 +756,14 @@
           }
         ]
       },
-      "updatedAt": 1794983612886
+      "updatedAt": 1796885935439
     }
   },
   {
-    "id": "layout_ver_1794983612896",
-    "name": "Guardado desde Modo Dios",
-    "timestamp": 1794983612896,
-    "dateStr": "18/11/2026 7:33:32",
+    "id": "layout_ver_1796885772291",
+    "name": "Fijado en Código (Git)",
+    "timestamp": 1796885772291,
+    "dateStr": "10/12/2026 7:56:12",
     "layout": {
       "playerSpawn": {
         "x": 0,
@@ -508,22 +778,28 @@
           "scale": 1.8
         },
         "Alto": {
-          "x": 211.13501029049965,
-          "z": -190.60836213042106,
-          "rotationY": 1.249045772398254,
+          "x": 206.97917252483347,
+          "z": -196.05004522154618,
+          "rotationY": 4.128839038188898,
           "scale": 2.7
         },
         "Telerín": {
-          "x": -4,
-          "z": 2,
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
           "rotationY": 0,
-          "scale": 1.8
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
         },
         "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
         }
       },
       "furniture": {
@@ -556,14 +832,14 @@
           }
         ]
       },
-      "updatedAt": 1794983612886
+      "updatedAt": 1796885770663
     }
   },
   {
-    "id": "layout_ver_1794948574056",
+    "id": "layout_ver_1796885642089",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1794948574056,
-    "dateStr": "17/11/2026 21:49:34",
+    "timestamp": 1796885642089,
+    "dateStr": "10/12/2026 7:54:02",
     "layout": {
       "playerSpawn": {
         "x": 0,
@@ -578,22 +854,28 @@
           "scale": 1.8
         },
         "Alto": {
-          "x": 211.13501029049965,
-          "z": -190.60836213042106,
-          "rotationY": 1.249045772398254,
+          "x": 206.97917252483347,
+          "z": -196.05004522154618,
+          "rotationY": 4.128839038188898,
           "scale": 2.7
         },
         "Telerín": {
-          "x": -4,
-          "z": 2,
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
           "rotationY": 0,
-          "scale": 1.8
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
         },
         "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
         }
       },
       "furniture": {
@@ -605,7 +887,16 @@
         }
       },
       "hiddenProcedural": {
-        "trees": [],
+        "trees": [
+          {
+            "id": "trees_6_idx_1",
+            "archIdx": 6,
+            "geoType": 0,
+            "instanceIdx": 1,
+            "x": 194.54,
+            "z": -188.57
+          }
+        ],
         "rocks": [
           {
             "id": "rocks_0_idx_11",
@@ -617,75 +908,14 @@
           }
         ]
       },
-      "updatedAt": 1794948574026
+      "updatedAt": 1796885640433
     }
   },
   {
-    "id": "layout_ver_1794948574051",
-    "name": "Guardado desde Modo Dios",
-    "timestamp": 1794948574051,
-    "dateStr": "17/11/2026 21:49:34",
-    "layout": {
-      "playerSpawn": {
-        "x": 0,
-        "z": 0,
-        "rotationY": 0
-      },
-      "npcs": {
-        "Panda": {
-          "x": 16,
-          "z": 14,
-          "rotationY": 0,
-          "scale": 1.8
-        },
-        "Alto": {
-          "x": 211.13501029049965,
-          "z": -190.60836213042106,
-          "rotationY": 1.249045772398254,
-          "scale": 2.7
-        },
-        "Telerín": {
-          "x": -4,
-          "z": 2,
-          "rotationY": 0,
-          "scale": 1.8
-        },
-        "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
-        }
-      },
-      "furniture": {
-        "mueble": {
-          "x": 14.77,
-          "z": 23.26,
-          "rotationY": 3.14159,
-          "scale": 1
-        }
-      },
-      "hiddenProcedural": {
-        "trees": [],
-        "rocks": [
-          {
-            "id": "rocks_0_idx_11",
-            "archIdx": 0,
-            "geoType": "dodecaedro",
-            "instanceIdx": 11,
-            "x": -113.78,
-            "z": 7.09
-          }
-        ]
-      },
-      "updatedAt": 1794948574026
-    }
-  },
-  {
-    "id": "layout_ver_1794898332997",
+    "id": "layout_ver_1796885368892",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1794898332997,
-    "dateStr": "17/11/2026 7:52:12",
+    "timestamp": 1796885368892,
+    "dateStr": "10/12/2026 7:49:28",
     "layout": {
       "playerSpawn": {
         "x": 0,
@@ -700,22 +930,28 @@
           "scale": 1.8
         },
         "Alto": {
-          "x": 211.13501029049965,
-          "z": -190.60836213042106,
-          "rotationY": 1.249045772398254,
+          "x": 206.97917252483347,
+          "z": -196.05004522154618,
+          "rotationY": 4.128839038188898,
           "scale": 2.7
         },
         "Telerín": {
-          "x": -4,
-          "z": 2,
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
           "rotationY": 0,
-          "scale": 1.8
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
         },
         "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
         }
       },
       "furniture": {
@@ -727,7 +963,16 @@
         }
       },
       "hiddenProcedural": {
-        "trees": [],
+        "trees": [
+          {
+            "id": "trees_6_idx_1",
+            "archIdx": 6,
+            "geoType": 0,
+            "instanceIdx": 1,
+            "x": 194.54,
+            "z": -188.57
+          }
+        ],
         "rocks": [
           {
             "id": "rocks_0_idx_11",
@@ -739,75 +984,14 @@
           }
         ]
       },
-      "updatedAt": 1794898332985
+      "updatedAt": 1796885367261
     }
   },
   {
-    "id": "layout_ver_1794898332990",
-    "name": "Guardado desde Modo Dios",
-    "timestamp": 1794898332990,
-    "dateStr": "17/11/2026 7:52:12",
-    "layout": {
-      "playerSpawn": {
-        "x": 0,
-        "z": 0,
-        "rotationY": 0
-      },
-      "npcs": {
-        "Panda": {
-          "x": 16,
-          "z": 14,
-          "rotationY": 0,
-          "scale": 1.8
-        },
-        "Alto": {
-          "x": 211.13501029049965,
-          "z": -190.60836213042106,
-          "rotationY": 1.249045772398254,
-          "scale": 2.7
-        },
-        "Telerín": {
-          "x": -4,
-          "z": 2,
-          "rotationY": 0,
-          "scale": 1.8
-        },
-        "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
-        }
-      },
-      "furniture": {
-        "mueble": {
-          "x": 14.77,
-          "z": 23.26,
-          "rotationY": 3.14159,
-          "scale": 1
-        }
-      },
-      "hiddenProcedural": {
-        "trees": [],
-        "rocks": [
-          {
-            "id": "rocks_0_idx_11",
-            "archIdx": 0,
-            "geoType": "dodecaedro",
-            "instanceIdx": 11,
-            "x": -113.78,
-            "z": 7.09
-          }
-        ]
-      },
-      "updatedAt": 1794898332985
-    }
-  },
-  {
-    "id": "layout_ver_1794896892343",
+    "id": "layout_ver_1796884736856",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1794896892343,
-    "dateStr": "17/11/2026 7:28:12",
+    "timestamp": 1796884736856,
+    "dateStr": "10/12/2026 7:38:56",
     "layout": {
       "playerSpawn": {
         "x": 0,
@@ -822,22 +1006,28 @@
           "scale": 1.8
         },
         "Alto": {
-          "x": 215.1966955224237,
-          "z": -200.4165278027814,
-          "rotationY": 1.249045772398254,
+          "x": 206.97917252483347,
+          "z": -196.05004522154618,
+          "rotationY": 4.128839038188898,
           "scale": 2.7
         },
         "Telerín": {
-          "x": -4,
-          "z": 2,
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
           "rotationY": 0,
-          "scale": 1.8
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
         },
         "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
         }
       },
       "furniture": {
@@ -849,7 +1039,16 @@
         }
       },
       "hiddenProcedural": {
-        "trees": [],
+        "trees": [
+          {
+            "id": "trees_6_idx_1",
+            "archIdx": 6,
+            "geoType": 0,
+            "instanceIdx": 1,
+            "x": 194.54,
+            "z": -188.57
+          }
+        ],
         "rocks": [
           {
             "id": "rocks_0_idx_11",
@@ -861,75 +1060,14 @@
           }
         ]
       },
-      "updatedAt": 1794896892297
+      "updatedAt": 1796884734986
     }
   },
   {
-    "id": "layout_ver_1794896892341",
-    "name": "Guardado desde Modo Dios",
-    "timestamp": 1794896892341,
-    "dateStr": "17/11/2026 7:28:12",
-    "layout": {
-      "playerSpawn": {
-        "x": 0,
-        "z": 0,
-        "rotationY": 0
-      },
-      "npcs": {
-        "Panda": {
-          "x": 16,
-          "z": 14,
-          "rotationY": 0,
-          "scale": 1.8
-        },
-        "Alto": {
-          "x": 215.1966955224237,
-          "z": -200.4165278027814,
-          "rotationY": 1.249045772398254,
-          "scale": 2.7
-        },
-        "Telerín": {
-          "x": -4,
-          "z": 2,
-          "rotationY": 0,
-          "scale": 1.8
-        },
-        "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
-        }
-      },
-      "furniture": {
-        "mueble": {
-          "x": 14.77,
-          "z": 23.26,
-          "rotationY": 3.14159,
-          "scale": 1
-        }
-      },
-      "hiddenProcedural": {
-        "trees": [],
-        "rocks": [
-          {
-            "id": "rocks_0_idx_11",
-            "archIdx": 0,
-            "geoType": "dodecaedro",
-            "instanceIdx": 11,
-            "x": -113.78,
-            "z": 7.09
-          }
-        ]
-      },
-      "updatedAt": 1794896892297
-    }
-  },
-  {
-    "id": "layout_ver_1794862713541",
+    "id": "layout_ver_1796883703169",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1794862713541,
-    "dateStr": "16/11/2026 21:58:33",
+    "timestamp": 1796883703169,
+    "dateStr": "10/12/2026 7:21:43",
     "layout": {
       "playerSpawn": {
         "x": 0,
@@ -944,22 +1082,28 @@
           "scale": 1.8
         },
         "Alto": {
-          "x": 215.1966955224237,
-          "z": -200.4165278027814,
-          "rotationY": 1.249045772398254,
+          "x": 206.97917252483347,
+          "z": -196.05004522154618,
+          "rotationY": 4.128839038188898,
           "scale": 2.7
         },
         "Telerín": {
-          "x": -4,
-          "z": 2,
+          "x": -132.95023973092253,
+          "z": -216.01182444548317,
           "rotationY": 0,
-          "scale": 1.8
+          "scale": 1.8,
+          "scaleXYZ": {
+            "x": 1.8,
+            "y": 1.8,
+            "z": 1.8
+          }
         },
         "Telerón": {
-          "x": 0,
-          "z": 5,
-          "rotationY": 0,
-          "scale": 1.8
+          "x": -209.34393779778358,
+          "z": -70.10379203518038,
+          "rotationY": 2.8184563545312527,
+          "scale": 1.8,
+          "explicitRotation": true
         }
       },
       "furniture": {
@@ -971,7 +1115,16 @@
         }
       },
       "hiddenProcedural": {
-        "trees": [],
+        "trees": [
+          {
+            "id": "trees_6_idx_1",
+            "archIdx": 6,
+            "geoType": 0,
+            "instanceIdx": 1,
+            "x": 194.54,
+            "z": -188.57
+          }
+        ],
         "rocks": [
           {
             "id": "rocks_0_idx_11",
@@ -983,7 +1136,7 @@
           }
         ]
       },
-      "updatedAt": 1794862713494
+      "updatedAt": 1796883701524
     }
   }
 ]

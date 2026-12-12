@@ -167,42 +167,8 @@ export function normalizeCustomModelUrl(url) {
     return trimmed;
 }
 
-const serverReuploadInFlight = new Set();
-
 /**
- * Re-sube automáticamente al servidor un .GLB almacenado en IndexedDB si el disco del servidor perdió el archivo.
- */
-export async function reuploadCachedGlbToServer(urlOrFilename, cachedBase64Data) {
-    const normalized = normalizeCustomModelUrl(urlOrFilename || '');
-    const filename = (normalized.split('/').pop() || urlOrFilename || '').split('?')[0];
-    if (!filename || !cachedBase64Data || typeof cachedBase64Data !== 'string') return false;
-    if (serverReuploadInFlight.has(filename)) return false;
-
-    serverReuploadInFlight.add(filename);
-    try {
-        const res = await fetch('/api/upload-custom-model', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                filename,
-                base64Data: cachedBase64Data
-            })
-        });
-        if (res.ok) {
-            console.log(`[WorldObjectsManager] Auto-restaurado en servidor desde IndexedDB: ${filename}`);
-            return true;
-        }
-    } catch (err) {
-        console.warn('[WorldObjectsManager] No se pudo auto-restaurar GLB en servidor:', filename, err);
-    } finally {
-        serverReuploadInFlight.delete(filename);
-    }
-    return false;
-}
-
-/**
- * Comprueba la disponibilidad real de un modelo .GLB en el servidor y en la caché IndexedDB.
- * Si está en IndexedDB pero falta en servidor, intenta auto-restaurarlo en segundo plano.
+ * Comprueba la disponibilidad real de un modelo .GLB/.GLTF en el servidor (disco) y en la caché local heredada.
  */
 export async function checkGlbAvailability(rawUrl, filenameHint = '') {
     const url = normalizeCustomModelUrl(rawUrl || '');
@@ -229,14 +195,6 @@ export async function checkGlbAvailability(rawUrl, filenameHint = '') {
         (url ? await getGlbFromLocalCache(url) : null) ||
         (filename ? await getGlbFromLocalCache(filename) : null);
     const inCache = Boolean(cachedData);
-
-    // Auto-sanar servidor local si el binario vive en IndexedDB pero faltaba en disco
-    if (!onServer && inCache && filename && !url.startsWith('blob:') && isLocalEditorRuntime()) {
-        const restored = await reuploadCachedGlbToServer(filename, cachedData);
-        if (restored) {
-            onServer = true;
-        }
-    }
 
     const status = onServer ? 'server' : (inCache ? 'cache' : 'missing');
     return { status, onServer, inBundle, inCache, url, filename };
@@ -919,30 +877,6 @@ export async function instantiateWorldObject(itemDesc) {
                     resolve(fallback);
                 };
 
-                const tryIndexedDbRescue = async () => {
-                    try {
-                        const filename = (url.split('/').pop() || '').split('?')[0];
-                        const cachedData = (await getGlbFromLocalCache(url)) ||
-                                           (filename ? await getGlbFromLocalCache(filename) : null);
-                        if (cachedData) {
-                            console.log('[WorldObjectsManager] ¡Rescatando y renderizando modelo GLB desde IndexedDB local!', itemDesc.name || filename);
-                            if (filename && !url.startsWith('blob:') && isLocalEditorRuntime()) {
-                                reuploadCachedGlbToServer(filename, cachedData);
-                            }
-                            loader.load(
-                                cachedData,
-                                setupModel,
-                                undefined,
-                                () => handleMissing()
-                            );
-                            return;
-                        }
-                    } catch (cacheErr) {
-                        console.warn('[WorldObjectsManager] Error en rescate IndexedDB:', cacheErr);
-                    }
-                    handleMissing();
-                };
-
                 const loadUrl = (url && !url.startsWith('blob:') && !url.startsWith('data:'))
                     ? (resolveVersionedAssetUrl(url) || url)
                     : url;
@@ -951,9 +885,9 @@ export async function instantiateWorldObject(itemDesc) {
                     loadUrl,
                     setupModel,
                     undefined,
-                    async (err) => {
-                        console.warn('[WorldObjectsManager] URL GLB no disponible, intentando caché IndexedDB:', loadUrl, err?.message || err);
-                        await tryIndexedDbRescue();
+                    (err) => {
+                        console.warn('[WorldObjectsManager] Modelo GLB/GLTF no disponible en disco:', loadUrl, err?.message || err);
+                        handleMissing();
                     }
                 );
             });

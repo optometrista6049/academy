@@ -77,7 +77,7 @@ export const DEFAULT_WORLD_LAYOUT = {
             }
         ]
     },
-    "updatedAt": 1797102400000
+    "updatedAt": 1797103367346
 };
 
 const LAYOUT_STORAGE_KEY = 'monteserin_world_layout';

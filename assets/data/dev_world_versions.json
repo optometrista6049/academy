@@ -1,9 +1,9 @@
 [
   {
-    "id": "ver_1796883703172",
+    "id": "ver_1797103367757",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796883703172,
-    "dateStr": "10/12/2026 7:21:43",
+    "timestamp": 1797103367757,
+    "dateStr": "12/12/2026 20:22:47",
     "count": 25,
     "objects": [
       {
@@ -663,10 +663,10 @@
     ]
   },
   {
-    "id": "ver_1796883376002",
+    "id": "ver_1797103104129",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796883376002,
-    "dateStr": "10/12/2026 7:16:16",
+    "timestamp": 1797103104129,
+    "dateStr": "12/12/2026 20:18:24",
     "count": 25,
     "objects": [
       {
@@ -1326,10 +1326,10 @@
     ]
   },
   {
-    "id": "ver_1796849615019",
+    "id": "ver_1797102419543",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796849615019,
-    "dateStr": "9/12/2026 21:53:35",
+    "timestamp": 1797102419543,
+    "dateStr": "12/12/2026 20:06:59",
     "count": 25,
     "objects": [
       {
@@ -1989,10 +1989,10 @@
     ]
   },
   {
-    "id": "ver_1796849364927",
+    "id": "ver_1797060861516",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796849364927,
-    "dateStr": "9/12/2026 21:49:24",
+    "timestamp": 1797060861516,
+    "dateStr": "12/12/2026 8:34:21",
     "count": 25,
     "objects": [
       {
@@ -2652,10 +2652,10 @@
     ]
   },
   {
-    "id": "ver_1796849228973",
+    "id": "ver_1797060700917",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796849228973,
-    "dateStr": "9/12/2026 21:47:08",
+    "timestamp": 1797060700917,
+    "dateStr": "12/12/2026 8:31:40",
     "count": 25,
     "objects": [
       {
@@ -3315,10 +3315,10 @@
     ]
   },
   {
-    "id": "ver_1796849017863",
+    "id": "ver_1797060611488",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796849017863,
-    "dateStr": "9/12/2026 21:43:37",
+    "timestamp": 1797060611488,
+    "dateStr": "12/12/2026 8:30:11",
     "count": 25,
     "objects": [
       {
@@ -3978,10 +3978,10 @@
     ]
   },
   {
-    "id": "ver_1796848717979",
+    "id": "ver_1796886712390",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796848717979,
-    "dateStr": "9/12/2026 21:38:37",
+    "timestamp": 1796886712390,
+    "dateStr": "10/12/2026 8:11:52",
     "count": 25,
     "objects": [
       {
@@ -4641,10 +4641,10 @@
     ]
   },
   {
-    "id": "ver_1796848283078",
+    "id": "ver_1796886385763",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796848283078,
-    "dateStr": "9/12/2026 21:31:23",
+    "timestamp": 1796886385763,
+    "dateStr": "10/12/2026 8:06:25",
     "count": 25,
     "objects": [
       {
@@ -5304,10 +5304,10 @@
     ]
   },
   {
-    "id": "ver_1796748608919",
+    "id": "ver_1796886143661",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796748608920,
-    "dateStr": "8/12/2026 17:50:08",
+    "timestamp": 1796886143661,
+    "dateStr": "10/12/2026 8:02:23",
     "count": 25,
     "objects": [
       {
@@ -5967,11 +5967,11 @@
     ]
   },
   {
-    "id": "ver_1796747308662",
+    "id": "ver_1796885937070",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796747308662,
-    "dateStr": "8/12/2026 17:28:28",
-    "count": 24,
+    "timestamp": 1796885937070,
+    "dateStr": "10/12/2026 7:58:57",
+    "count": 25,
     "objects": [
       {
         "id": "world_obj_1794142734377_793x8",
@@ -6600,15 +6600,41 @@
           "z": 1.2
         },
         "placedAt": 1796729389184
+      },
+      {
+        "id": "world_obj_1796748596381_br7p2",
+        "name": "Caja Metalica Animada",
+        "icon": "🧊",
+        "source": "glb",
+        "sourceId": "server_Caja_Metalica_Animada.glb",
+        "url": "./assets/models/custom/Caja_Metalica_Animada.glb",
+        "code": null,
+        "isSolid": true,
+        "logicType": "default",
+        "logicConfig": {},
+        "position": {
+          "x": 197.2137327417317,
+          "y": 2.945716829296864,
+          "z": -179.37879353984658
+        },
+        "relativeGroundOffset": -5.960464413701239e-11,
+        "rotationY": 0,
+        "scale": 1,
+        "scaleXYZ": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "placedAt": 1796748596801
       }
     ]
   },
   {
-    "id": "ver_1796732590767",
+    "id": "ver_1796885772292",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796732590767,
-    "dateStr": "8/12/2026 13:23:10",
-    "count": 24,
+    "timestamp": 1796885772292,
+    "dateStr": "10/12/2026 7:56:12",
+    "count": 25,
     "objects": [
       {
         "id": "world_obj_1794142734377_793x8",
@@ -7237,15 +7263,41 @@
           "z": 1.2
         },
         "placedAt": 1796729389184
+      },
+      {
+        "id": "world_obj_1796748596381_br7p2",
+        "name": "Caja Metalica Animada",
+        "icon": "🧊",
+        "source": "glb",
+        "sourceId": "server_Caja_Metalica_Animada.glb",
+        "url": "./assets/models/custom/Caja_Metalica_Animada.glb",
+        "code": null,
+        "isSolid": true,
+        "logicType": "default",
+        "logicConfig": {},
+        "position": {
+          "x": 197.2137327417317,
+          "y": 2.945716829296864,
+          "z": -179.37879353984658
+        },
+        "relativeGroundOffset": -5.960464413701239e-11,
+        "rotationY": 0,
+        "scale": 1,
+        "scaleXYZ": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "placedAt": 1796748596801
       }
     ]
   },
   {
-    "id": "ver_1796732045254",
+    "id": "ver_1796885642090",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796732045254,
-    "dateStr": "8/12/2026 13:14:05",
-    "count": 24,
+    "timestamp": 1796885642090,
+    "dateStr": "10/12/2026 7:54:02",
+    "count": 25,
     "objects": [
       {
         "id": "world_obj_1794142734377_793x8",
@@ -7874,15 +7926,41 @@
           "z": 1.2
         },
         "placedAt": 1796729389184
+      },
+      {
+        "id": "world_obj_1796748596381_br7p2",
+        "name": "Caja Metalica Animada",
+        "icon": "🧊",
+        "source": "glb",
+        "sourceId": "server_Caja_Metalica_Animada.glb",
+        "url": "./assets/models/custom/Caja_Metalica_Animada.glb",
+        "code": null,
+        "isSolid": true,
+        "logicType": "default",
+        "logicConfig": {},
+        "position": {
+          "x": 197.2137327417317,
+          "y": 2.945716829296864,
+          "z": -179.37879353984658
+        },
+        "relativeGroundOffset": -5.960464413701239e-11,
+        "rotationY": 0,
+        "scale": 1,
+        "scaleXYZ": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "placedAt": 1796748596801
       }
     ]
   },
   {
-    "id": "ver_1796730191994",
+    "id": "ver_1796885368895",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796730191994,
-    "dateStr": "8/12/2026 12:43:11",
-    "count": 24,
+    "timestamp": 1796885368895,
+    "dateStr": "10/12/2026 7:49:28",
+    "count": 25,
     "objects": [
       {
         "id": "world_obj_1794142734377_793x8",
@@ -8511,15 +8589,41 @@
           "z": 1.2
         },
         "placedAt": 1796729389184
+      },
+      {
+        "id": "world_obj_1796748596381_br7p2",
+        "name": "Caja Metalica Animada",
+        "icon": "🧊",
+        "source": "glb",
+        "sourceId": "server_Caja_Metalica_Animada.glb",
+        "url": "./assets/models/custom/Caja_Metalica_Animada.glb",
+        "code": null,
+        "isSolid": true,
+        "logicType": "default",
+        "logicConfig": {},
+        "position": {
+          "x": 197.2137327417317,
+          "y": 2.945716829296864,
+          "z": -179.37879353984658
+        },
+        "relativeGroundOffset": -5.960464413701239e-11,
+        "rotationY": 0,
+        "scale": 1,
+        "scaleXYZ": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "placedAt": 1796748596801
       }
     ]
   },
   {
-    "id": "ver_1796729406853",
+    "id": "ver_1796884736988",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796729406853,
-    "dateStr": "8/12/2026 12:30:06",
-    "count": 24,
+    "timestamp": 1796884736988,
+    "dateStr": "10/12/2026 7:38:56",
+    "count": 25,
     "objects": [
       {
         "id": "world_obj_1794142734377_793x8",
@@ -9148,15 +9252,41 @@
           "z": 1.2
         },
         "placedAt": 1796729389184
+      },
+      {
+        "id": "world_obj_1796748596381_br7p2",
+        "name": "Caja Metalica Animada",
+        "icon": "🧊",
+        "source": "glb",
+        "sourceId": "server_Caja_Metalica_Animada.glb",
+        "url": "./assets/models/custom/Caja_Metalica_Animada.glb",
+        "code": null,
+        "isSolid": true,
+        "logicType": "default",
+        "logicConfig": {},
+        "position": {
+          "x": 197.2137327417317,
+          "y": 2.945716829296864,
+          "z": -179.37879353984658
+        },
+        "relativeGroundOffset": -5.960464413701239e-11,
+        "rotationY": 0,
+        "scale": 1,
+        "scaleXYZ": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "placedAt": 1796748596801
       }
     ]
   },
   {
-    "id": "ver_1796728940467",
+    "id": "ver_1796883703172",
     "name": "Fijado en Código (Git)",
-    "timestamp": 1796728940467,
-    "dateStr": "8/12/2026 12:22:20",
-    "count": 23,
+    "timestamp": 1796883703172,
+    "dateStr": "10/12/2026 7:21:43",
+    "count": 25,
     "objects": [
       {
         "id": "world_obj_1794142734377_793x8",
@@ -9747,18 +9877,70 @@
         "logicConfig": {},
         "position": {
           "x": -209.0816503482344,
-          "y": -1.020408312509826,
+          "y": -1.0204083125530394,
           "z": -70.96045765626138
         },
-        "relativeGroundOffset": 3.024935857354194e-10,
+        "relativeGroundOffset": 2.592801529033295e-10,
         "rotationY": 0,
-        "scale": 1.4,
+        "scale": 1.2,
         "scaleXYZ": {
-          "x": 1.4000000000000001,
-          "y": 1.4000000000000001,
-          "z": 1.4000000000000001
+          "x": 1.2,
+          "y": 1.2,
+          "z": 1.2
         },
         "placedAt": 1796727461185
+      },
+      {
+        "id": "world_obj_1796729388799_h6kdv",
+        "name": "Caja Madera Animada",
+        "icon": "🧊",
+        "source": "glb",
+        "sourceId": "server_Caja_Madera_Animada.glb",
+        "url": "./assets/models/custom/Caja_Madera_Animada.glb",
+        "code": null,
+        "isSolid": true,
+        "logicType": "default",
+        "logicConfig": {},
+        "position": {
+          "x": -209.2428779355285,
+          "y": -0.8254822215274945,
+          "z": -67.67507358722855
+        },
+        "relativeGroundOffset": 1.251697530346707e-10,
+        "rotationY": 0,
+        "scale": 1.2,
+        "scaleXYZ": {
+          "x": 1.2,
+          "y": 1.2,
+          "z": 1.2
+        },
+        "placedAt": 1796729389184
+      },
+      {
+        "id": "world_obj_1796748596381_br7p2",
+        "name": "Caja Metalica Animada",
+        "icon": "🧊",
+        "source": "glb",
+        "sourceId": "server_Caja_Metalica_Animada.glb",
+        "url": "./assets/models/custom/Caja_Metalica_Animada.glb",
+        "code": null,
+        "isSolid": true,
+        "logicType": "default",
+        "logicConfig": {},
+        "position": {
+          "x": 197.2137327417317,
+          "y": 2.945716829296864,
+          "z": -179.37879353984658
+        },
+        "relativeGroundOffset": -5.960464413701239e-11,
+        "rotationY": 0,
+        "scale": 1,
+        "scaleXYZ": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "placedAt": 1796748596801
       }
     ]
   }

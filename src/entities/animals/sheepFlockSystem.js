@@ -623,7 +623,7 @@ function applyProceduralSheepAnimation(sheep, dt) {
     applyBonePitch(bones.head, (0.42 * sheep.grazeBlend) + (munchOsc * 0.85) - (sheep.trotBlend * 0.08));
 
     // 2. Marcha cuadrúpeda diagonal sobre los huesos reales de las patas
-    // Verificado en oveja.glb:
+    // Verificado en oveja.gltf:
     // - UpLeg: ángulo negativo sobre +X local avanza la pata hacia +Z.
     // - FrontLowLeg (carpo/rodilla delantera): ángulo positivo dobla atrás al recoger la pata.
     // - BackLowLeg (corvejón trasero): ángulo negativo recoge la pata hacia delante al levantarla.
@@ -682,7 +682,7 @@ export function loadSheepFlock() {
         return Promise.resolve(sheepFlock);
     }
 
-    return loadCustomGlbAsset('assets/models/custom/oveja.glb')
+    return loadCustomGlbAsset('assets/models/custom/oveja.gltf')
         .then((gltf) => {
             if (flockInitialized) {
                 return sheepFlock;
@@ -786,7 +786,7 @@ export function loadSheepFlock() {
             return sheepFlock;
         })
         .catch((err) => {
-            console.warn('[SheepFlock] No se pudo cargar oveja.glb:', err?.message || err);
+            console.warn('[SheepFlock] No se pudo cargar oveja.gltf:', err?.message || err);
             return [];
         });
 }
