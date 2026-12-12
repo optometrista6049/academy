@@ -13,7 +13,7 @@ export const DEFAULT_WORLD_LAYOUT = {
     "playerSpawn": {
         "x": 0,
         "z": 0,
-        "rotationY": 0
+        "rotationY": -2.289626
     },
     "npcs": {
         "Panda": {
@@ -77,7 +77,7 @@ export const DEFAULT_WORLD_LAYOUT = {
             }
         ]
     },
-    "updatedAt": 1796886710754
+    "updatedAt": 1797102400000
 };
 
 const LAYOUT_STORAGE_KEY = 'monteserin_world_layout';

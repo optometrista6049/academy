@@ -32,9 +32,16 @@ import { restoreEquippedItemsFromGameState } from '../ui/registry/modules/invent
 import { getEntityTransform } from '../systems/worldLayoutSystem.js';
 import { getHeightAt } from '../terrain/terrainHeight.js';
 import { getBridgeHeight } from '../environment/bridgeSystem.js';
+import { setCameraOrbitState, updateCamera } from './playerCamera.js';
 
 export function loadPlayer(){
-    const spawn = getEntityTransform('playerSpawn', null, { x: 0, z: 0, rotationY: 0 });
+    const spawn = getEntityTransform('playerSpawn', null, { x: 0, z: 0, rotationY: -2.289626 });
+    const pandaTransform = getEntityTransform('npcs', 'Panda', { x: 16, z: 14, rotationY: 0, scale: 1.8 });
+    const dxAway = spawn.x - pandaTransform.x;
+    const dzAway = spawn.z - pandaTransform.z;
+    const awayFromPandaAngle = (Math.hypot(dxAway, dzAway) > 0.1)
+        ? Math.atan2(dxAway, dzAway)
+        : -2.289626;
 
     return loadModel(
 
@@ -77,18 +84,19 @@ export function loadPlayer(){
             };
 
             runtimeState.playerHeightOffset = resolvedOffset;
-            if (typeof spawn.rotationY === 'number') {
-                model.rotation.y = spawn.rotationY;
-            }
 
             initPlayerEquipment(model);
             restoreEquippedItemsFromGameState();
 
             // =========================
-            // RESTORE SAVE POSITION
+            // RESTORE SAVE OR NEW GAME ORIENTATION (A1 + B1 + C1)
             // =========================
 
             if(hasSave()){
+
+                if (typeof spawn.rotationY === 'number') {
+                    model.rotation.y = spawn.rotationY;
+                }
 
                 const px = Number.isFinite(gameState.player.x) ? gameState.player.x : spawn.x;
                 const pz = Number.isFinite(gameState.player.z) ? gameState.player.z : spawn.z;
@@ -103,6 +111,20 @@ export function loadPlayer(){
                 }
 
                 model.position.set(px, py, pz);
+
+            } else {
+
+                // Nueva Experiencia: jugador de espaldas a Panda (mirando hacia la cámara) y Panda al fondo
+                model.rotation.y = (typeof spawn.rotationY === 'number' && spawn.rotationY !== 0)
+                    ? spawn.rotationY
+                    : awayFromPandaAngle;
+
+                setCameraOrbitState({
+                    ax: awayFromPandaAngle,
+                    ay: 0.26,
+                    distance: 12.5
+                });
+                updateCamera(1.0);
 
             }
 

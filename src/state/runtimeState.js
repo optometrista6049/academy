@@ -46,14 +46,14 @@ export const runtimeState = {
 
     camera:{
 
-        ax:0,
-        ay:0.4,
+        ax:-2.2896263264165456,
+        ay:0.26,
 
-        distance:8,
-        targetDistance:8,
+        distance:12.5,
+        targetDistance:12.5,
 
         minZoom:4,
-        maxZoom:20
+        maxZoom:26
 
     },
 

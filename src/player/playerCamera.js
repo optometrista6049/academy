@@ -377,6 +377,26 @@ export function snapCameraOrbitTo(pos, lookTarget){
     }
 }
 
+export function setCameraOrbitState({ ax, ay, distance } = {}){
+    const minZ = cam.minZoom || 4;
+    const maxZ = cam.maxZoom || 26;
+
+    if (Number.isFinite(ax)) {
+        cam.ax = ax;
+        targetAx = ax;
+    }
+    if (Number.isFinite(ay)) {
+        const clampedAy = Math.max(-0.40, Math.min(1.2, ay));
+        cam.ay = clampedAy;
+        targetAy = clampedAy;
+    }
+    if (Number.isFinite(distance)) {
+        const clampedDist = Math.max(minZ, Math.min(maxZ, distance));
+        cam.distance = clampedDist;
+        cam.targetDistance = clampedDist;
+    }
+}
+
 // =====================================================
 // UPDATE CAMERA
 // =====================================================

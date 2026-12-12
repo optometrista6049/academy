@@ -2,7 +2,7 @@
   "playerSpawn": {
     "x": 0,
     "z": 0,
-    "rotationY": 0
+    "rotationY": -2.289626
   },
   "npcs": {
     "Panda": {
@@ -66,5 +66,5 @@
       }
     ]
   },
-  "updatedAt": 1796886710754
+  "updatedAt": 1797102400000
 }
