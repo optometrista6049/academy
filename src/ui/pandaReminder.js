@@ -12,12 +12,19 @@ import {
 from '../utils/deviceDetection.js';
 
 import { runtimeState } from '../state/runtimeState.js';
+import { isLoadingScreenVisible } from './loadingScreen.js';
 
 let reminderRoot = null;
 
 let visible = false;
 
 let timer = 0;
+
+let hasShownOnce = false;
+
+const FIRST_SHOW_DELAY_S = 1.2;
+const REPEAT_SHOW_DELAY_S = 10;
+const VISIBLE_DURATION_S = 8;
 
 export function dismissPandaReminder(){
 
@@ -35,6 +42,10 @@ export function dismissPandaReminder(){
 }
 
 export function createPandaReminder(){
+
+    visible = false;
+    timer = 0;
+    hasShownOnce = false;
 
     const mobile =
         isMobileDevice();
@@ -151,9 +162,11 @@ export function createPandaReminder(){
 
         ?
 
-        '<strong>Panda</strong><br><br>' +
+        '<strong>Panda</strong><br>' +
 
-        '🐼 Ven a hablar conmigo.'
+        '🐼 Hola, ven a hablar conmigo.<br>' +
+
+        'Necesito tu ayuda.'
 
         :
 
@@ -208,7 +221,8 @@ export function updatePandaReminder(delta){
         gameState.flags.metPanda ||
         gameState.flags.talkedToPanda ||
         gameState.flags.metMonty ||
-        dialogueState.active
+        dialogueState.active ||
+        isLoadingScreenVisible()
     ){
 
         reminderRoot.style.display =
@@ -224,7 +238,7 @@ export function updatePandaReminder(delta){
 
     if(visible){
 
-        if(timer >= 8){
+        if(timer >= VISIBLE_DURATION_S){
 
             timer = 0;
 
@@ -237,11 +251,15 @@ export function updatePandaReminder(delta){
 
     }else{
 
-        if(timer >= 10){
+        const nextDelay = hasShownOnce ? REPEAT_SHOW_DELAY_S : FIRST_SHOW_DELAY_S;
+
+        if(timer >= nextDelay){
 
             timer = 0;
 
             visible = true;
+
+            hasShownOnce = true;
 
             reminderRoot.style.display =
                 'block';

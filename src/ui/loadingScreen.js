@@ -53,3 +53,9 @@ export function hideLoadingScreen(){
     loadingScreen = null;
 
 }
+
+export function isLoadingScreenVisible(){
+
+    return Boolean(loadingScreen);
+
+}

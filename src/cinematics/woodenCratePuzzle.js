@@ -33,8 +33,9 @@ const ROWS = 3;
 const COLS = 2;
 const SOLVED_STATE = [0, 1, 2, 3, 4, 5]; // 5 = hueco vacío (inferior derecha)
 const EMPTY_VAL = 5;
-// Posición inicial fija y resoluble (7 movimientos óptimos, ninguna pieza numerada empieza en su sitio)
-const INITIAL_BOARD = [2, 0, 4, 5, 3, 1];
+// Disposición anterior (7 movimientos óptimos, guardada por si se desea revertir): [2, 0, 4, 5, 3, 1]
+// Posición inicial fija y resoluble (12 movimientos óptimos - nivel medio, ninguna pieza empieza en su sitio)
+const INITIAL_BOARD = [4, 5, 0, 2, 3, 1];
 
 function getAudioContext() {
     if (!audioCtx) {
