@@ -479,15 +479,44 @@ function updateDialogue(skipStageSync = false){
     });
 
     // ------------------------------------------
-    // BUTTON TEXT
+    // BUTTON TEXT / CHOICES
     // ------------------------------------------
 
+    if (footer) {
+        footer.querySelectorAll('.dialogue-choice-btn').forEach((btn) => btn.remove());
+    }
+
+    const isLastPage = dialogueState.currentPage >= dialogue.pages.length - 1;
+    const hasChoices = isLastPage && Array.isArray(dialogue.choices) && dialogue.choices.length > 0;
+
     if (continueButton) {
-        if (dialogueState.currentPage >= dialogue.pages.length - 1) {
-            continueButton.innerText = 'Entendido';
+        if (hasChoices) {
+            continueButton.style.display = 'none';
         } else {
-            continueButton.innerText = 'Continuar';
+            continueButton.style.display = '';
+            continueButton.innerText = isLastPage ? 'Entendido' : 'Continuar';
         }
+    }
+
+    if (hasChoices && footer) {
+        dialogue.choices.forEach((choice) => {
+            if (!choice || !choice.label) return;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `dialogue-button dialogue-choice-btn ${choice.variant === 'secondary' ? 'secondary' : ''}`;
+            btn.textContent = choice.label;
+            btn.onclick = () => {
+                closeDialogue(false);
+                if (typeof choice.onSelect === 'function') {
+                    try {
+                        choice.onSelect();
+                    } catch (err) {
+                        console.error('Error in dialogue choice callback:', err);
+                    }
+                }
+            };
+            footer.appendChild(btn);
+        });
     }
 
     // ------------------------------------------
@@ -549,7 +578,7 @@ function nextDialoguePage(){
 // CLOSE DIALOGUE
 // ======================================================
 
-export function closeDialogue(){
+export function closeDialogue(triggerOnComplete = true){
 
     if (dialogueEntryTimer) {
         clearTimeout(dialogueEntryTimer);
@@ -563,6 +592,13 @@ export function closeDialogue(){
 
     if (root) {
         root.classList.remove('active-dialogue');
+    }
+
+    if (footer) {
+        footer.querySelectorAll('.dialogue-choice-btn').forEach((btn) => btn.remove());
+    }
+    if (continueButton) {
+        continueButton.style.display = '';
     }
 
     try {
@@ -592,7 +628,7 @@ export function closeDialogue(){
         }
     }, 420);
 
-    if (finishedDialogue && typeof finishedDialogue.onComplete === 'function') {
+    if (triggerOnComplete && finishedDialogue && typeof finishedDialogue.onComplete === 'function') {
         try {
             finishedDialogue.onComplete();
         } catch (e) {

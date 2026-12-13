@@ -202,13 +202,39 @@ function formatBytes(bytes) {
 
 const ALLOWED_DOC_EXT_REGEX = /\.(pdf|jpe?g|png|webp)$/i;
 
-function normalizePdfFilenameInput(raw) {
+function inferDocExtFromSource(fileOrName = '', dataUri = '') {
+    const uri = String(dataUri || '');
+    const mimeMatch = uri.match(/^data:([^;]+);base64,/i);
+    const mime = (mimeMatch ? mimeMatch[1] : (fileOrName?.type || '')).toLowerCase();
+    if (mime === 'image/png') return '.png';
+    if (mime === 'image/jpeg' || mime === 'image/jpg') return '.jpg';
+    if (mime === 'image/webp') return '.webp';
+    if (mime === 'application/pdf') return '.pdf';
+
+    const name = typeof fileOrName === 'string' ? fileOrName : (fileOrName?.name || '');
+    const extMatch = String(name).trim().match(/\.(pdf|jpe?g|png|webp)$/i);
+    if (extMatch) {
+        const lower = extMatch[1].toLowerCase();
+        return lower === 'jpeg' ? '.jpg' : `.${lower}`;
+    }
+    return '.pdf';
+}
+
+function getNormalizedDocExt(filename = '') {
+    const m = String(filename || '').trim().match(/\.(pdf|jpe?g|png|webp)$/i);
+    if (!m) return '';
+    const ext = m[1].toLowerCase();
+    return ext === 'jpeg' ? '.jpg' : `.${ext}`;
+}
+
+function normalizePdfFilenameInput(raw, fallbackExt = '.pdf') {
     let val = String(raw || '').trim();
     if (!val) return '';
     val = val.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '');
     if (!val) return '';
     if (!ALLOWED_DOC_EXT_REGEX.test(val)) {
-        val = val.replace(/\.[^.]+$/, '') + '.pdf';
+        const safeExt = ALLOWED_DOC_EXT_REGEX.test(`x${fallbackExt}`) ? fallbackExt : '.pdf';
+        val = val.replace(/\.[^.]+$/, '') + safeExt;
     }
     return val;
 }
@@ -604,10 +630,10 @@ export function renderAssetManagerTab(container) {
         </div>
     `;
 
-    setupUnifiedAssetManager();
+    setupUnifiedAssetManager(container);
 }
 
-function setupUnifiedAssetManager() {
+function setupUnifiedAssetManager(container = null) {
     const globalBanner = document.getElementById('devRepoGlobalBanner');
     const copyGlobalPromptBtn = document.getElementById('devCopyGlobalSyncPromptBtn');
 
@@ -676,6 +702,7 @@ function setupUnifiedAssetManager() {
 
     let pendingBase64 = null;
     let pendingOriginalName = '';
+    let pendingFileExt = '';
     let selectedMissionId = 'mission002';
     let uploadMode = 'existing';
     let activeTargetFilename = 'guia-higienes-postural-2.pdf';
@@ -693,7 +720,11 @@ function setupUnifiedAssetManager() {
     // ESTADO GLOBAL Y RANURAS 1 & 2 (LOGO / CARNET)
     // ======================================================
     async function refreshImageSlotsStatus() {
-        liveRepoStatusCache = await fetchLiveRepoAssetsStatus();
+        try {
+            liveRepoStatusCache = await fetchLiveRepoAssetsStatus();
+        } catch (_) {
+            liveRepoStatusCache = null;
+        }
         const baselineHashes = liveRepoStatusCache?.baseline?.hashes || getRepoAssetHashesMap();
         const liveHashes = liveRepoStatusCache?.live?.hashes || null;
 
@@ -965,12 +996,17 @@ function setupUnifiedAssetManager() {
     // ======================================================
     async function refreshGlbModelsLibrary() {
         const baselineModels = getRepoBaselineModelsList();
-        const baselineMap = new Map(baselineModels.map((m) => [m.filename.toLowerCase(), m]));
+        const baselineMap = new Map(baselineModels.map((m) => [String(m.filename || '').toLowerCase(), m]));
         const merged = new Map();
 
         let liveModels = null;
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 4500) : null;
         try {
-            const res = await fetch(`/api/upload-custom-model?v=${Date.now()}`, { cache: 'no-store' });
+            const res = await fetch(`/api/upload-custom-model?v=${Date.now()}`, {
+                cache: 'no-store',
+                signal: controller ? controller.signal : undefined
+            });
             const ctype = (res.headers.get('content-type') || '').toLowerCase();
             if (res.ok && ctype.includes('application/json')) {
                 const data = await res.json();
@@ -978,12 +1014,14 @@ function setupUnifiedAssetManager() {
             }
         } catch (_) {
             liveModels = null;
+        } finally {
+            if (timer) clearTimeout(timer);
         }
 
         const sourceList = liveModels !== null ? liveModels : baselineModels;
         sourceList.forEach((m) => {
             if (!m || !m.filename) return;
-            const lower = m.filename.toLowerCase();
+            const lower = String(m.filename).toLowerCase();
             const base = baselineMap.get(lower);
             merged.set(lower, {
                 id: `server_${m.filename}`,
@@ -998,28 +1036,31 @@ function setupUnifiedAssetManager() {
             });
         });
 
-        // Combinar catálogo local (IndexedDB / localStorage) si falta en servidor
-        const localCatalog = getUploadedModelsCatalog();
-        for (const item of localCatalog) {
-            if (!item || !item.filename) continue;
-            const lower = item.filename.toLowerCase();
-            if (merged.has(lower)) continue;
-            const cached = await getGlbFromLocalCache(item.url || item.filename) || await getGlbFromLocalCache(item.filename);
-            if (!cached) continue;
-            merged.set(lower, {
-                id: item.id || `local_${item.filename}`,
-                filename: item.filename,
-                url: normalizeCustomModelUrl(item.url || `./assets/models/custom/${item.filename}`),
-                assetPath: `assets/models/custom/${item.filename}`,
-                size: 0,
-                hash: '',
-                inRepoBaseline: false,
-                matchesRepoHash: false,
-                localOnly: true
-            });
-        }
+        // Combinar catálogo local (IndexedDB / localStorage) si falta en servidor sin bloquear el render
+        try {
+            const localCatalog = getUploadedModelsCatalog();
+            for (const item of localCatalog) {
+                if (!item || !item.filename) continue;
+                const lower = String(item.filename).toLowerCase();
+                if (merged.has(lower)) continue;
+                const cached = await getGlbFromLocalCache(item.url || item.filename).catch(() => null)
+                    || await getGlbFromLocalCache(item.filename).catch(() => null);
+                if (!cached) continue;
+                merged.set(lower, {
+                    id: item.id || `local_${item.filename}`,
+                    filename: item.filename,
+                    url: normalizeCustomModelUrl(item.url || `./assets/models/custom/${item.filename}`),
+                    assetPath: `assets/models/custom/${item.filename}`,
+                    size: 0,
+                    hash: '',
+                    inRepoBaseline: false,
+                    matchesRepoHash: false,
+                    localOnly: true
+                });
+            }
+        } catch (_) {}
 
-        existingModelsList = Array.from(merged.values()).sort((a, b) => a.filename.localeCompare(b.filename));
+        existingModelsList = Array.from(merged.values()).sort((a, b) => String(a.filename || '').localeCompare(String(b.filename || '')));
         renderGlbModelsList();
     }
 
@@ -1225,7 +1266,7 @@ function setupUnifiedAssetManager() {
         };
     }
 
-    const openStudioFromAssetsBtn = container.querySelector('#devOpenStudioFromAssetsBtn');
+    const openStudioFromAssetsBtn = (container || document).querySelector('#devOpenStudioFromAssetsBtn');
     if (openStudioFromAssetsBtn) {
         openStudioFromAssetsBtn.onclick = () => openDevPanelTab('modelGenerator');
     }
@@ -1252,8 +1293,9 @@ function setupUnifiedAssetManager() {
         return { missionId: mId, missionLabel: label };
     }
 
-    function buildSuggestedFilename(rawFileName, missionId) {
-        const normalized = normalizePdfFilenameInput(rawFileName);
+    function buildSuggestedFilename(rawFileName, missionId, fallbackExt = '') {
+        const ext = fallbackExt || pendingFileExt || inferDocExtFromSource(rawFileName);
+        const normalized = normalizePdfFilenameInput(rawFileName, ext);
         if (!normalized) return '';
         const prefix = getMissionPrefix(missionId);
         if (!prefix) return normalized;
@@ -1380,15 +1422,20 @@ function setupUnifiedAssetManager() {
     }
 
     function updatePathHintAndUploadState() {
-        const normalized = normalizePdfFilenameInput(targetNameInput?.value || '');
+        const fallbackExt = pendingFileExt || '.pdf';
+        const normalized = normalizePdfFilenameInput(targetNameInput?.value || '', fallbackExt);
         const existingMatch = normalized
             ? existingServerPdfs.find((d) => d.filename.toLowerCase() === normalized.toLowerCase())
             : null;
+        const targetExt = getNormalizedDocExt(normalized);
+        const hasExtMismatch = Boolean(pendingBase64 && pendingFileExt && targetExt && targetExt !== pendingFileExt);
 
         if (targetPathHint) {
             if (!normalized) {
                 const pref = getMissionPrefix(getSelectedMissionMeta().missionId);
-                targetPathHint.innerHTML = `<span style="color:#fca5a5;">Escribe un nombre válido (ej: <code>${escapeHtml(pref || 'm03_')}documento.jpg</code> o <code>.pdf</code>)</span>`;
+                targetPathHint.innerHTML = `<span style="color:#fca5a5;">Escribe un nombre válido (ej: <code>${escapeHtml(pref || 'm04_')}documento${escapeHtml(fallbackExt)}</code>)</span>`;
+            } else if (hasExtMismatch) {
+                targetPathHint.innerHTML = `<span style="color:#fca5a5;">⚠️ El archivo elegido es <strong>${escapeHtml(pendingFileExt.toUpperCase())}</strong> pero el nombre termina en <strong>${escapeHtml(targetExt.toUpperCase())}</strong>. Cámbialo a <code>${escapeHtml(pendingFileExt)}</code>.</span>`;
             } else if (existingMatch) {
                 const mLabel = getEffectiveDocMeta(existingMatch).missionLabel;
                 targetPathHint.innerHTML = `<span>Ruta: <code>public/assets/docs/${escapeHtml(normalized)}</code> · <strong style="color:#fbbf24;">Existe en ${escapeHtml(mLabel)} (se reemplazará)</strong></span>`;
@@ -1397,7 +1444,7 @@ function setupUnifiedAssetManager() {
             }
         }
 
-        const canSubmit = Boolean(pendingBase64 && normalized);
+        const canSubmit = Boolean(pendingBase64 && normalized && !hasExtMismatch);
         if (uploadBtn) {
             uploadBtn.disabled = !canSubmit;
             uploadBtn.style.opacity = canSubmit ? '1' : '0.5';
@@ -1438,14 +1485,33 @@ function setupUnifiedAssetManager() {
         reader.onload = (evt) => {
             pendingBase64 = evt.target?.result || null;
             pendingOriginalName = file.name;
+            pendingFileExt = inferDocExtFromSource(file, pendingBase64);
 
             const { missionId } = getSelectedMissionMeta();
             const currentVal = (targetNameInput?.value || '').trim();
+            const currentExt = getNormalizedDocExt(currentVal);
             const isJustPrefix = /^m\d{2,3}_?$/i.test(currentVal);
+            let switchedFromIncompatibleExisting = false;
 
-            if (uploadMode === 'new' && !isManualFilename && (!currentVal || isJustPrefix || currentVal === activeTargetFilename)) {
+            if (uploadMode === 'existing' && currentExt && currentExt !== pendingFileExt) {
+                // Si estaba preseleccionado un archivo de distinto formato (ej. un .pdf al subir un .png), pasar a modo nuevo automáticamente
+                uploadMode = 'new';
+                activeTargetFilename = '';
+                isManualFilename = false;
+                switchedFromIncompatibleExisting = true;
                 if (targetNameInput) {
-                    targetNameInput.value = buildSuggestedFilename(file.name, missionId);
+                    targetNameInput.value = buildSuggestedFilename(file.name, missionId, pendingFileExt);
+                }
+                renderQuickMissionDocsRow();
+            } else if (uploadMode === 'new') {
+                if (!isManualFilename && (!currentVal || isJustPrefix || currentVal === activeTargetFilename)) {
+                    if (targetNameInput) {
+                        targetNameInput.value = buildSuggestedFilename(file.name, missionId, pendingFileExt);
+                    }
+                } else if (targetNameInput && currentVal && !ALLOWED_DOC_EXT_REGEX.test(currentVal)) {
+                    targetNameInput.value = normalizePdfFilenameInput(currentVal, pendingFileExt);
+                } else if (targetNameInput && currentExt && currentExt !== pendingFileExt) {
+                    targetNameInput.value = currentVal.replace(/\.[^.]+$/, '') + pendingFileExt;
                 }
             }
 
@@ -1464,7 +1530,12 @@ function setupUnifiedAssetManager() {
             if (selectedSizeEl) selectedSizeEl.textContent = formatBytes(file.size);
             if (metaBox) metaBox.style.display = 'flex';
             if (verifyBox) verifyBox.style.display = 'none';
-            setStatus('Archivo leído y listo para guardar en el proyecto.', 'success');
+            setStatus(
+                switchedFromIncompatibleExisting
+                    ? `Archivo ${pendingFileExt.toUpperCase()} listo como nuevo documento (${targetNameInput?.value || file.name}).`
+                    : `Archivo ${pendingFileExt.toUpperCase()} leído y listo para guardar en el proyecto.`,
+                'success'
+            );
             updatePathHintAndUploadState();
         };
         reader.onerror = () => {
@@ -1504,8 +1575,15 @@ function setupUnifiedAssetManager() {
     }
 
     async function performUpload(overwrite = false) {
-        const targetFilename = normalizePdfFilenameInput(targetNameInput?.value || '');
+        const targetFilename = normalizePdfFilenameInput(targetNameInput?.value || '', pendingFileExt || '.pdf');
         if (!pendingBase64 || !targetFilename) return;
+
+        const targetExt = getNormalizedDocExt(targetFilename);
+        if (pendingFileExt && targetExt && targetExt !== pendingFileExt) {
+            setStatus(`⚠️ El archivo seleccionado es ${pendingFileExt.toUpperCase()} pero el nombre destino termina en ${targetExt.toUpperCase()}. Cambia la extensión a ${pendingFileExt}.`, 'error');
+            updatePathHintAndUploadState();
+            return;
+        }
 
         const { missionId, missionLabel } = getSelectedMissionMeta();
         const docTitle = (titleInput?.value || '').trim();
@@ -1513,7 +1591,7 @@ function setupUnifiedAssetManager() {
 
         if (existingMatch && !overwrite) {
             showDevModalDialog({
-                title: 'Reemplazar Documento PDF',
+                title: 'Reemplazar Documento',
                 message: `Ya existe <strong>${escapeHtml(targetFilename)}</strong> en el proyecto.<br><br>¿Deseas sobrescribirlo con <strong>${escapeHtml(pendingOriginalName)}</strong> y asociarlo a <strong>${escapeHtml(missionLabel)}</strong>?`,
                 confirmText: 'Sí, reemplazar',
                 cancelText: 'Cancelar',
@@ -1528,9 +1606,9 @@ function setupUnifiedAssetManager() {
 
         if (uploadBtn) {
             uploadBtn.disabled = true;
-            uploadBtn.textContent = '⏳ Guardando PDF...';
+            uploadBtn.textContent = '⏳ Guardando documento...';
         }
-        setStatus('Guardando PDF en public/assets/docs/ y en caché local de prueba...', '');
+        setStatus('Guardando documento en public/assets/docs/ y en caché local de prueba...', '');
 
         let savedToServer = false;
         let finalFilename = targetFilename;
@@ -1585,7 +1663,7 @@ function setupUnifiedAssetManager() {
                 throw new Error(data.error || `Error HTTP ${res.status}`);
             }
         } catch (err) {
-            if (err && /Error HTTP|cabecera|válid|límite|permitido|soportado/i.test(String(err.message || ''))) {
+            if (err && /Error HTTP|cabecera|válid|límite|permitido|soportado|formato|coincide|extensi/i.test(String(err.message || ''))) {
                 setStatus(`❌ Error al guardar archivo: ${err.message || err}`, 'error');
                 updatePathHintAndUploadState();
                 return;
@@ -1640,6 +1718,7 @@ function setupUnifiedAssetManager() {
 
         pendingBase64 = null;
         pendingOriginalName = '';
+        pendingFileExt = '';
         uploadMode = 'existing';
         activeTargetFilename = finalFilename;
         isManualFilename = false;
@@ -2060,80 +2139,119 @@ function setupUnifiedAssetManager() {
     }
 
     async function fetchPdfLibrary() {
-        await initPdfDocumentStore();
-        let baseDocs = [];
-
         try {
-            const res = await fetch(`/api/upload-pdf?v=${Date.now()}`, { cache: 'no-store' });
-            const ctype = (res.headers.get('content-type') || '').toLowerCase();
-            if (!res.ok || !ctype.includes('application/json')) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
-            isDevServerAvailable = true;
-            if (data.manifest) setServerManifestCache(data.manifest);
-            baseDocs = Array.isArray(data.docs) ? data.docs : [];
-        } catch (_) {
-            isDevServerAvailable = false;
-            baseDocs = buildBaselinePdfFallbackList();
-        }
+            // Iniciar caché local en paralelo con límite de tiempo para que un bloqueo de IndexedDB nunca congele el gestor
+            const storeInitPromise = initPdfDocumentStore().catch(() => {});
 
-        const mergedMap = new Map();
-        baseDocs.forEach((doc) => {
-            mergedMap.set(doc.filename.toLowerCase(), { ...doc, hasLocalOverride: false, localOnly: false });
-        });
-
-        const localRecords = getAllLocalPdfRecords();
-        localRecords.forEach((rec) => {
-            const lower = rec.filename.toLowerCase();
-            const existing = mergedMap.get(lower);
-            if (existing) {
-                const overrideNewer = isLocalOverrideNewerThanServer(rec.filename, existing) || !isDevServerAvailable;
-                if (overrideNewer) {
-                    existing.hasLocalOverride = true;
-                    existing.size = rec.size || existing.size;
-                    existing.updatedAt = rec.updatedAt || existing.updatedAt;
-                    existing.missionId = rec.missionId || existing.missionId;
-                    existing.missionLabel = rec.missionLabel || existing.missionLabel;
-                    existing.title = rec.title || existing.title;
-                    existing.localBase64 = rec.base64Data;
-                }
-            } else {
-                mergedMap.set(lower, {
-                    filename: rec.filename,
-                    url: `./assets/docs/${encodeURIComponent(rec.filename)}`,
-                    assetPath: `assets/docs/${rec.filename}`,
-                    size: rec.size || 0,
-                    updatedAt: rec.updatedAt || Date.now(),
-                    inPublic: false,
-                    inRepoBaseline: false,
-                    matchesRepoHash: false,
-                    missionId: rec.missionId || 'unassigned',
-                    missionLabel: rec.missionLabel || 'Sin misión asignada',
-                    title: rec.title || '',
-                    catalogId: rec.catalogId || '',
-                    hasLocalOverride: true,
-                    localOnly: true,
-                    localBase64: rec.base64Data
+            let baseDocs = [];
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timer = controller ? setTimeout(() => controller.abort(), 4500) : null;
+            try {
+                const res = await fetch(`/api/upload-pdf?v=${Date.now()}`, {
+                    cache: 'no-store',
+                    signal: controller ? controller.signal : undefined
                 });
+                const ctype = (res.headers.get('content-type') || '').toLowerCase();
+                if (!res.ok || !ctype.includes('application/json')) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                isDevServerAvailable = true;
+                if (data.manifest) setServerManifestCache(data.manifest);
+                baseDocs = Array.isArray(data.docs) ? data.docs : [];
+            } catch (_) {
+                isDevServerAvailable = false;
+                baseDocs = buildBaselinePdfFallbackList();
+            } finally {
+                if (timer) clearTimeout(timer);
             }
-        });
 
-        existingServerPdfs = Array.from(mergedMap.values()).sort((a, b) => a.filename.localeCompare(b.filename));
+            await Promise.race([
+                storeInitPromise,
+                new Promise((resolve) => setTimeout(resolve, 1500))
+            ]);
 
-        populateMissionSelect(true);
-        populateLibraryFilter();
-        renderQuickMissionDocsRow();
-        renderPdfLibraryList(existingServerPdfs);
-        updateEnvBanner();
-        updatePathHintAndUploadState();
+            const mergedMap = new Map();
+            (baseDocs || []).forEach((doc) => {
+                if (!doc || !doc.filename) return;
+                mergedMap.set(String(doc.filename).toLowerCase(), { ...doc, hasLocalOverride: false, localOnly: false });
+            });
+
+            const localRecords = getAllLocalPdfRecords();
+            (localRecords || []).forEach((rec) => {
+                if (!rec || !rec.filename) return;
+                const lower = String(rec.filename).toLowerCase();
+                const existing = mergedMap.get(lower);
+                if (existing) {
+                    const overrideNewer = isLocalOverrideNewerThanServer(rec.filename, existing) || !isDevServerAvailable;
+                    if (overrideNewer) {
+                        existing.hasLocalOverride = true;
+                        existing.size = rec.size || existing.size;
+                        existing.updatedAt = rec.updatedAt || existing.updatedAt;
+                        existing.missionId = rec.missionId || existing.missionId;
+                        existing.missionLabel = rec.missionLabel || existing.missionLabel;
+                        existing.title = rec.title || existing.title;
+                        existing.localBase64 = rec.base64Data;
+                    }
+                } else {
+                    mergedMap.set(lower, {
+                        filename: rec.filename,
+                        url: `./assets/docs/${encodeURIComponent(rec.filename)}`,
+                        assetPath: `assets/docs/${rec.filename}`,
+                        size: rec.size || 0,
+                        updatedAt: rec.updatedAt || Date.now(),
+                        inPublic: false,
+                        inRepoBaseline: false,
+                        matchesRepoHash: false,
+                        missionId: rec.missionId || 'unassigned',
+                        missionLabel: rec.missionLabel || 'Sin misión asignada',
+                        title: rec.title || '',
+                        catalogId: rec.catalogId || '',
+                        hasLocalOverride: true,
+                        localOnly: true,
+                        localBase64: rec.base64Data
+                    });
+                }
+            });
+
+            existingServerPdfs = Array.from(mergedMap.values()).sort((a, b) => String(a.filename || '').localeCompare(String(b.filename || '')));
+
+            populateMissionSelect(true);
+            populateLibraryFilter();
+            renderQuickMissionDocsRow();
+            renderPdfLibraryList(existingServerPdfs);
+            updateEnvBanner();
+            updatePathHintAndUploadState();
+        } catch (err) {
+            console.error('[AssetManagerDebug] Error cargando biblioteca de documentos:', err);
+            try {
+                existingServerPdfs = buildBaselinePdfFallbackList();
+                populateMissionSelect(true);
+                populateLibraryFilter();
+                renderQuickMissionDocsRow();
+                renderPdfLibraryList(existingServerPdfs);
+                updateEnvBanner();
+                updatePathHintAndUploadState();
+            } catch (fallbackErr) {
+                if (listContainer) {
+                    listContainer.innerHTML = `
+                        <div class="devPdfEmptyMsg" style="color:#fca5a5;">
+                            ⚠️ No se pudieron cargar los documentos (${escapeHtml(err?.message || fallbackErr?.message || 'Error inesperado')}).<br>
+                            Pulsa el botón <strong>↻</strong> para reintentar.
+                        </div>
+                    `;
+                }
+            }
+        }
     }
 
     async function refreshAllManagerViews() {
-        await Promise.all([
+        await Promise.allSettled([
             fetchPdfLibrary(),
             refreshGlbModelsLibrary()
         ]);
         const imgState = await refreshImageSlotsStatus();
-        updateGlobalRepoBanner(imgState);
+        try {
+            updateGlobalRepoBanner(imgState);
+        } catch (_) {}
     }
 
     if (missionSelect) {
@@ -2227,7 +2345,11 @@ function setupUnifiedAssetManager() {
     }
 
     if (refreshBtn) {
-        refreshBtn.onclick = () => refreshAllManagerViews();
+        refreshBtn.onclick = () => {
+            refreshAllManagerViews().catch((err) => {
+                console.error('[AssetManagerDebug] Error refrescando vistas:', err);
+            });
+        };
     }
 
     if (exportPackBtn && exportBox) {
@@ -2657,10 +2779,14 @@ function setupUnifiedAssetManager() {
     populateMissionSelect(false);
     renderQuickMissionDocsRow();
     updatePathHintAndUploadState();
-    refreshAllManagerViews().then(() => {
-        const savedCfg = getGitHubConfig();
-        if (savedCfg.ownerRepo && savedCfg.token) {
-            runGitHubRemoteCheck({ silent: true });
-        }
-    });
+    refreshAllManagerViews()
+        .then(() => {
+            const savedCfg = getGitHubConfig();
+            if (savedCfg.ownerRepo && savedCfg.token) {
+                runGitHubRemoteCheck({ silent: true });
+            }
+        })
+        .catch((err) => {
+            console.error('[AssetManagerDebug] Error en carga inicial del gestor:', err);
+        });
 }

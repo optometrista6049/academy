@@ -487,21 +487,68 @@ function pickNextWaypointForSheep(sheep, preferInterior = false) {
     sheep.stuckTimer = 0;
 }
 
-function tuneSheepMaterials(model) {
+const SHEEP_WOOL_PALETTE = ['#d9ceb8', '#cfc2aa', '#ddd3bf', '#c8bba1'];
+let sharedSheepShadowTexture = null;
+let sharedSheepShadowGeometry = null;
+let sharedSheepShadowMaterial = null;
+
+function getSheepContactShadowResources() {
+    if (!sharedSheepShadowMaterial) {
+        let tex = null;
+        if (typeof document !== 'undefined') {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+                const grad = ctx.createRadialGradient(64, 64, 12, 64, 64, 60);
+                grad.addColorStop(0.0, 'rgba(18, 28, 12, 0.42)');
+                grad.addColorStop(0.55, 'rgba(18, 28, 12, 0.22)');
+                grad.addColorStop(1.0, 'rgba(18, 28, 12, 0.0)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 128, 128);
+                tex = new THREE.CanvasTexture(canvas);
+                tex.needsUpdate = true;
+            }
+        }
+        sharedSheepShadowTexture = tex;
+        sharedSheepShadowGeometry = new THREE.PlaneGeometry(1.45, 1.85);
+        sharedSheepShadowGeometry.rotateX(-Math.PI / 2);
+        sharedSheepShadowMaterial = new THREE.MeshBasicMaterial({
+            map: sharedSheepShadowTexture,
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.85,
+            depthWrite: false
+        });
+    }
+    return {
+        geometry: sharedSheepShadowGeometry,
+        material: sharedSheepShadowMaterial
+    };
+}
+
+function tuneSheepMaterials(model, sheepIndex = 0) {
+    const woolHex = SHEEP_WOOL_PALETTE[sheepIndex % SHEEP_WOOL_PALETTE.length];
     model.traverse((child) => {
         if (!child.isMesh || !child.material) return;
         const mat = child.material.clone();
         const matName = String(mat.name || '').toLowerCase();
 
         if (matName.includes('white') || child.name === 'Sheep_1') {
-            mat.color.set('#f4efe4'); // Lana natural crema mate
-            mat.roughness = 0.92;
-            mat.metalness = 0.02;
+            mat.color.set(woolHex); // Lana natural crema mate (sin saturar bajo sol directo)
+            mat.roughness = 0.99;
+            mat.metalness = 0.0;
         } else {
-            mat.color.set('#1f1d1b'); // Cara, orejas y patas oscuras mate
-            mat.roughness = 0.78;
-            mat.metalness = 0.04;
+            mat.color.set('#181513'); // Cara, orejas y patas oscuras con mayor contraste
+            mat.roughness = 0.88;
+            mat.metalness = 0.02;
         }
+
+        if (mat.emissive) mat.emissive.setHex(0x000000);
+        if ('emissiveIntensity' in mat) mat.emissiveIntensity = 0;
+        if ('envMapIntensity' in mat) mat.envMapIntensity = 0.18;
+        if ('specular' in mat && mat.specular) mat.specular.setHex(0x000000);
 
         if (child.isSkinnedMesh) {
             mat.skinning = true;
@@ -695,17 +742,25 @@ export function loadSheepFlock() {
 
             for (let i = 0; i < SHEEP_COUNT; i++) {
                     const clone = SkeletonUtils.clone(gltf.scene);
-                    tuneSheepMaterials(clone);
+                    tuneSheepMaterials(clone, i);
 
                     const r1 = seededRand(rng);
                     const r2 = seededRand(rng);
                     const r3 = seededRand(rng);
                     const r4 = seededRand(rng);
 
-                    // Escala natural (~0.95 - 1.05 m de alto total frente a los 4.36 m sin escalar)
-                    const scale = 0.218 + r1 * 0.024;
+                    // Escala natural ligeramente reforzada (~1.08 - 1.19 m) para buena lectura en móvil
+                    const scale = 0.244 + r1 * 0.026;
                     clone.scale.setScalar(scale);
                     clone.rotation.order = 'YXZ';
+
+                    const shadowRes = getSheepContactShadowResources();
+                    const contactShadow = new THREE.Mesh(shadowRes.geometry, shadowRes.material);
+                    contactShadow.name = `PastureSheepShadow_${i + 1}`;
+                    contactShadow.scale.setScalar(1 / scale);
+                    contactShadow.position.set(0, 0.035 / scale, 0);
+                    contactShadow.renderOrder = -1;
+                    clone.add(contactShadow);
 
                     const [offX, offZ] = INITIAL_SPAWN_OFFSETS[i % INITIAL_SPAWN_OFFSETS.length];
                     const spawnPt = findClearSpawnPoint(
@@ -743,6 +798,7 @@ export function loadSheepFlock() {
                     const sheepRecord = {
                         id: `sheep_${i + 1}`,
                         model: clone,
+                        contactShadow,
                         mixer,
                         idleAction,
                         bones: collectSheepBones(clone),
@@ -1388,6 +1444,10 @@ export function updateSheepFlock(delta) {
 
         model.position.y = hC + sheep.groundOffset + hopY;
         model.rotation.set(sheep.currentPitch, sheep.currentYaw, sheep.currentRoll);
+
+        if (sheep.contactShadow) {
+            sheep.contactShadow.position.y = Math.max(0.015, 0.035 - hopY) / sheep.scale;
+        }
 
         if (model.visible) {
             if (sheep.mixer) {

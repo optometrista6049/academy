@@ -169,14 +169,18 @@ import {
     telerinMission3IntroDialogue,
     telerinMission3WaitingDialogue,
     telerinMission3CompleteDialogue,
-    telerinGoToTeleronReminderDialogue
+    telerinGoToTeleronReminderDialogue,
+    telerinMission4PendingArchiveDialogue,
+    telerinMission4DeliveredConfirmDialogue,
+    telerinMission4ReadyToPinDialogue
 } from '../dialogue/dialogues/telerinMission3.js';
 
 import {
     teleronMission4IntroDialogue,
     teleronMission4WaitingCrateDialogue,
     teleronMission4WaitingWoolDialogue,
-    teleronMission4CompleteDialogue
+    teleronMission4CompleteDialogue,
+    teleronReturnToTelerinReminderDialogue
 } from '../dialogue/dialogues/teleronMission4.js';
 
 import { getNextNeutralDialogue }
@@ -190,9 +194,12 @@ import {
     isItemEquipped
 } from '../ui/registry/modules/inventoryModuleV2.js';
 
-import { archiveItem } from '../ui/registry/modules/archiveModule.js';
+import { archiveItem, hasArchivedItem } from '../ui/registry/modules/archiveModule.js';
 import { showItemObtainedBanner } from '../ui/itemObtainedNotification.js';
 import { unlockBatterySystem } from '../systems/sessionBatterySystem.js';
+import { triggerRegistryIntakeEffect } from '../ui/registry/registryUI.js';
+import { openNoticeBoardViewer, isNoticeBoardViewerOpen } from '../ui/noticeBoardViewer.js';
+import { missionState } from '../state/missionState.js';
 
 import {
     startMissionFromData,
@@ -303,6 +310,7 @@ export function updateInteractionSystem(){
         isColorChestPuzzleActive() ||
         isWoodenCratePuzzleActive() ||
         isShearingCinematicActive() ||
+        isNoticeBoardViewerOpen() ||
         isInputLocked()
     ){
 
@@ -551,14 +559,16 @@ export function updateInteractionSystem(){
             gameState.flags?.talkedToTeleronForM4 ||
             gameState.quests?.mission_004 === 'active'
         );
-        const mission4Done = Boolean(
+        const woolDone = Boolean(
             gameState.flags?.deliveredWoolToTeleron ||
-            gameState.quests?.mission_004 === 'completed'
+            gameState.quests?.mission_004 === 'completed' ||
+            isObjectiveCompleted('collectWoolTufts') ||
+            getInventoryItemCount('woolTuft') >= 5
         );
 
         if (crateLockActive) {
             showInteraction('Examinar cerradura', 'object');
-        } else if (crateOpened && !mission4Done && getInventoryItemCount('aromaticHerbs') <= 0) {
+        } else if (crateOpened && !woolDone && getInventoryItemCount('aromaticHerbs') <= 0) {
             showInteraction('Coger lote de hierba', 'pickup');
         } else {
             showInteraction('Examinar', 'object');
@@ -648,6 +658,7 @@ export function tryInteraction(){
     isColorChestPuzzleActive() ||
     isWoodenCratePuzzleActive() ||
     isShearingCinematicActive() ||
+    isNoticeBoardViewerOpen() ||
     isInputLocked()
 
 ){
@@ -957,6 +968,82 @@ export function tryInteraction(){
                 !gameState.flags?.talkedToTeleronAfterTelerin
             ) {
                 startDialogue(telerinGoToTeleronReminderDialogue);
+            } else if (
+                gameState.flags?.pendingReturnDocsToTelerin &&
+                !gameState.flags?.deliveredTreatedDocsToTelerin
+            ) {
+                const boardDocIds = [
+                    'visualHygieneDoc',
+                    'timeControlDoc',
+                    'humanEyeSchemeDoc',
+                    'hyperopiaEyeSchemeDoc'
+                ];
+
+                const completeTelerinBoardHandover = () => {
+                    boardDocIds.forEach((docId) => removeInventoryItem(docId));
+                    gameState.flags.deliveredTreatedDocsToTelerin = true;
+                    gameState.flags.pendingReturnDocsToTelerin = false;
+                    gameState.flags.telerinBoardUnlocked = true;
+                    gameState.quests.mission_004 = 'completed';
+
+                    if (missionState.activeMissionId === 'mission004' && missionState.objectives) {
+                        if (!('returnDocsToTelerin' in missionState.objectives)) {
+                            missionState.objectives.returnDocsToTelerin = false;
+                        }
+                    }
+                    completeObjective('openHerbsCrate');
+                    completeObjective('collectWoolTufts');
+                    completeObjective('deliverWoolToTeleron');
+                    completeObjective('returnDocsToTelerin');
+                    completeActiveMission();
+                    updateDiaryContent();
+                    saveMissionCheckpoint('mission_004_complete', {
+                        name: 'Misión 4: Lana para los Pinceles',
+                        safeLocation: {
+                            x: runtimeState.player ? runtimeState.player.position.x : gameState.player.x,
+                            y: runtimeState.player ? runtimeState.player.position.y : gameState.player.y,
+                            z: runtimeState.player ? runtimeState.player.position.z : gameState.player.z
+                        }
+                    });
+                    saveGame();
+                };
+
+                const allDocsArchived = boardDocIds.every((docId) => hasArchivedItem(docId));
+                if (allDocsArchived) {
+                    completeTelerinBoardHandover();
+                    startDialogue({
+                        ...telerinMission4ReadyToPinDialogue,
+                        onComplete() {
+                            updateDiaryContent();
+                            saveGame();
+                        }
+                    });
+                } else {
+                    startDialogue({
+                        ...telerinMission4PendingArchiveDialogue,
+                        choices: [
+                            {
+                                label: 'Archivar primero',
+                                variant: 'secondary',
+                                onSelect() {}
+                            },
+                            {
+                                label: 'Entregar los 4 documentos',
+                                variant: 'primary',
+                                onSelect() {
+                                    completeTelerinBoardHandover();
+                                    startDialogue({
+                                        ...telerinMission4DeliveredConfirmDialogue,
+                                        onComplete() {
+                                            updateDiaryContent();
+                                            saveGame();
+                                        }
+                                    });
+                                }
+                            }
+                        ]
+                    });
+                }
             } else {
                 const next = getNextNeutralDialogue('telerin');
                 if (next) {
@@ -983,10 +1070,14 @@ export function tryInteraction(){
                     shearsGranted = true;
                     gameState.flags.talkedToTeleronAfterTelerin = true;
                     gameState.flags.talkedToTeleronForM4 = true;
+                    gameState.flags.teleronTreatingDocs = true;
                     if (gameState.quests?.mission_004 !== 'completed') {
                         gameState.quests.mission_004 = 'active';
                         startMissionFromData(mission004);
                     }
+                    removeInventoryItem('visualHygieneDoc');
+                    removeInventoryItem('timeControlDoc');
+                    removeInventoryItem('humanEyeSchemeDoc');
                     const addedShears = addInventoryItem('shearingShears');
                     updateDiaryContent();
                     saveGame();
@@ -1013,7 +1104,10 @@ export function tryInteraction(){
                         saveGame();
                     }
                 });
-            } else if (gameState.quests?.mission_004 === 'active') {
+            } else if (
+                gameState.quests?.mission_004 === 'active' &&
+                !gameState.flags?.deliveredWoolToTeleron
+            ) {
                 const woolCount = getInventoryItemCount('woolTuft');
                 if (woolCount < 5) {
                     startDialogue(
@@ -1023,22 +1117,35 @@ export function tryInteraction(){
                     );
                 } else {
                     removeInventoryItem('woolTuft');
+                    removeInventoryItem('aromaticHerbs');
+                    gameState.flags.teleronTreatingDocs = false;
+                    gameState.flags.teleronReturnedTreatedDocs = true;
+                    gameState.flags.pendingReturnDocsToTelerin = true;
                     gameState.flags.deliveredWoolToTeleron = true;
-                    gameState.quests.mission_004 = 'completed';
+
+                    addInventoryItem('visualHygieneDoc');
+                    addInventoryItem('timeControlDoc');
+                    addInventoryItem('humanEyeSchemeDoc');
+                    addInventoryItem('hyperopiaEyeSchemeDoc');
+
+                    if (missionState.activeMissionId === 'mission004' && missionState.objectives) {
+                        if (!('returnDocsToTelerin' in missionState.objectives)) {
+                            missionState.objectives.returnDocsToTelerin = false;
+                        }
+                    }
                     completeObjective('openHerbsCrate');
                     completeObjective('collectWoolTufts');
                     completeObjective('deliverWoolToTeleron');
-                    completeActiveMission();
+                    triggerRegistryIntakeEffect();
                     updateDiaryContent();
-                    saveMissionCheckpoint('mission_004_complete', {
-                        name: 'Misión 4: Lana para los Pinceles',
-                        safeLocation: {
-                            x: runtimeState.player ? runtimeState.player.position.x : gameState.player.x,
-                            y: runtimeState.player ? runtimeState.player.position.y : gameState.player.y,
-                            z: runtimeState.player ? runtimeState.player.position.z : gameState.player.z
-                        }
-                    });
                     saveGame();
+
+                    showItemObtainedBanner({
+                        title: '¡Documentos Protegidos!',
+                        itemName: '4 Documentos Tratados (+ Esquema de ojo hipermétrope)',
+                        subtitle: 'Añadidos a tu Inventario · Llévaselos a Telerín',
+                        thumbnail: 'assets/docs/m04_hipermetropia.jpg'
+                    });
 
                     startDialogue({
                         ...teleronMission4CompleteDialogue,
@@ -1048,6 +1155,11 @@ export function tryInteraction(){
                         }
                     });
                 }
+            } else if (
+                gameState.flags?.pendingReturnDocsToTelerin &&
+                !gameState.flags?.deliveredTreatedDocsToTelerin
+            ) {
+                startDialogue(teleronReturnToTelerinReminderDialogue);
             } else {
                 const fulfilledTelerinErrand = Boolean(
                     gameState.flags?.telerinSentToTeleron &&
@@ -1171,13 +1283,8 @@ export function tryInteraction(){
 
             if (gameState.flags?.telerinBoardUnlocked) {
 
-                startDialogue({
-                    speaker: 'Tablón de anuncios',
-                    portrait: null,
-                    pages: [
-                        'Aquí se abrirá el visor con los documentos que Telerín ha colgado en el tablón.'
-                    ]
-                });
+                hideInteraction();
+                openNoticeBoardViewer();
 
             } else {
 
@@ -1205,7 +1312,14 @@ export function tryInteraction(){
                 gameState.flags?.talkedToTeleronForM4 ||
                 gameState.quests?.mission_004 === 'active'
             );
-            const mission4Done = Boolean(
+            const woolCount = getInventoryItemCount('woolTuft');
+            const woolDone = Boolean(
+                gameState.flags?.deliveredWoolToTeleron ||
+                gameState.quests?.mission_004 === 'completed' ||
+                isObjectiveCompleted('collectWoolTufts') ||
+                woolCount >= 5
+            );
+            const mission4WoolDelivered = Boolean(
                 gameState.flags?.deliveredWoolToTeleron ||
                 gameState.quests?.mission_004 === 'completed'
             );
@@ -1224,12 +1338,20 @@ export function tryInteraction(){
                         ]
                     });
                 }
-            } else if (mission4Done) {
+            } else if (mission4WoolDelivered) {
                 startDialogue({
                     speaker: 'Caja de madera',
                     portrait: null,
                     pages: [
-                        'La caja de madera ya está abierta y la cerradura del emblema desbloqueada.'
+                        'La caja de madera ya está abierta y la cerradura del emblema desbloqueada. Ya no necesitas más hierba aromática.'
+                    ]
+                });
+            } else if (woolDone) {
+                startDialogue({
+                    speaker: 'Caja de madera',
+                    portrait: null,
+                    pages: [
+                        'La caja de madera está abierta, pero ya tienes los 5 mechones de lana reunidos. Ya no necesitas coger más hierba aromática; llévalos a Telerón.'
                     ]
                 });
             } else if (getInventoryItemCount('aromaticHerbs') <= 0) {
@@ -1257,7 +1379,19 @@ export function tryInteraction(){
 
         case 'shearSheep':
 
-            if (!isItemEquipped('shearingShears')) {
+            if (
+                getInventoryItemCount('woolTuft') >= 5 ||
+                gameState.flags?.deliveredWoolToTeleron ||
+                gameState.quests?.mission_004 === 'completed'
+            ) {
+                startDialogue({
+                    speaker: 'Tijeras de esquilar',
+                    portrait: null,
+                    pages: [
+                        'Ya has reunido toda la lana necesaria para el tratamiento de Telerón.'
+                    ]
+                });
+            } else if (!isItemEquipped('shearingShears')) {
                 startDialogue({
                     speaker: 'Tijeras necesarias',
                     portrait: null,

@@ -201,15 +201,28 @@ function getMissionsList() {
         gameState.quests?.mission_004 === "active" ||
         gameState.quests?.mission_004 === "completed" ||
         gameState.flags?.talkedToTeleronForM4 ||
+        gameState.flags?.teleronTreatingDocs ||
         gameState.flags?.openedHerbsCrate ||
-        gameState.flags?.deliveredWoolToTeleron
+        gameState.flags?.deliveredWoolToTeleron ||
+        gameState.flags?.pendingReturnDocsToTelerin ||
+        gameState.flags?.deliveredTreatedDocsToTelerin ||
+        gameState.flags?.telerinBoardUnlocked
     );
 
     if (hasMission4Started) {
-        const openedCrate = Boolean(gameState.flags?.openedHerbsCrate);
+        const deliveredBoardDocs = Boolean(
+            gameState.flags?.deliveredTreatedDocsToTelerin ||
+            gameState.flags?.telerinBoardUnlocked ||
+            gameState.quests?.mission_004 === "completed"
+        );
         const deliveredWool = Boolean(
             gameState.flags?.deliveredWoolToTeleron ||
-            gameState.quests?.mission_004 === "completed"
+            deliveredBoardDocs
+        );
+        const openedCrate = Boolean(
+            gameState.flags?.openedHerbsCrate ||
+            deliveredWool ||
+            deliveredBoardDocs
         );
         const woolCount = deliveredWool ? 5 : Math.min(5, getInventoryItemCount("woolTuft"));
         const allWoolCollected = deliveredWool || woolCount >= 5;
@@ -218,8 +231,8 @@ function getMissionsList() {
             {
                 title: "Abrir la caja de hierbas",
                 desc: openedCrate
-                    ? "Caja de madera abierta y lote de hierba aromática recogido."
-                    : "Resuelve el rompecabezas del emblema de Monteserín en la caja junto a Telerón para recoger manojos de hierba aromática.",
+                    ? "Telerón custodia los 3 documentos para su tratamiento y ya has abierto la caja de hierba aromática."
+                    : "Telerón ya custodia los 3 documentos para protegerlos. Resuelve el rompecabezas del emblema de Monteserín en la caja junto a ella para recoger hierba aromática.",
                 status: openedCrate ? "completed" : "active",
                 icon: openedCrate ? "✅" : "⏳"
             }
@@ -240,20 +253,31 @@ function getMissionsList() {
             m4Objectives.push({
                 title: "Entregar los 5 mechones a Telerón",
                 desc: deliveredWool
-                    ? "Has entregado los 5 mechones de lana a Telerón para proteger tus documentos."
-                    : "Vuelve junto a Telerón para entregarle los 5 mechones de lana.",
+                    ? "Has entregado los 5 mechones de lana (y la hierba sobrante) a Telerón y recibido los 4 documentos protegidos, incluido «Esquema de ojo hipermétrope»."
+                    : "Vuelve junto a Telerón para entregarle los 5 mechones de lana y recoger los documentos protegidos.",
                 status: deliveredWool ? "completed" : "active",
                 icon: deliveredWool ? "✅" : "⏳"
+            });
+        }
+
+        if (deliveredWool) {
+            m4Objectives.push({
+                title: "Entregar los 4 documentos protegidos a Telerín",
+                desc: deliveredBoardDocs
+                    ? "Has entregado los 4 documentos protegidos a Telerín. Ya puedes consultarlos y descargarlos cuando quieras en el tablón de anuncios."
+                    : "Cruza el puente de vuelta y entrega a Telerín los 4 documentos protegidos para el tablón (archívalos antes en tu Registro si quieres conservarlos en tu Archivo personal).",
+                status: deliveredBoardDocs ? "completed" : "active",
+                icon: deliveredBoardDocs ? "✅" : "⏳"
             });
         }
 
         missionsList.push({
             id: "mission_004",
             title: "Misión 4: Lana para los Pinceles",
-            status: deliveredWool ? "completed" : "active",
-            statusLabel: deliveredWool ? "COMPLETADA" : "EN CURSO",
+            status: deliveredBoardDocs ? "completed" : "active",
+            statusLabel: deliveredBoardDocs ? "COMPLETADA" : "EN CURSO",
             description:
-                "Colabora con Telerón abriendo la caja de hierbas y reuniendo 5 mechones de lana en la pradera para preparar el tratamiento protector de los documentos.",
+                "Colabora con Telerón abriendo la caja de hierbas y reuniendo 5 mechones de lana en la pradera para proteger los documentos y entregárselos después a Telerín para el tablón de anuncios.",
             objectives: m4Objectives
         });
     }

@@ -685,13 +685,26 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
 
             const DOC_EXT_REGEX = /\.(pdf|jpe?g|png|webp)$/i;
 
-            const sanitizeDocName = (rawName: string) => {
+            const detectBufferDocFormat = (buffer: Buffer): '.pdf' | '.jpg' | '.png' | '.webp' | null => {
+              if (buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-') return '.pdf';
+              if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return '.jpg';
+              if (buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return '.png';
+              if (
+                buffer.length >= 12 &&
+                buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+                buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+              ) return '.webp';
+              return null;
+            };
+
+            const sanitizeDocName = (rawName: string, fallbackExt: string = '.pdf') => {
               const base = path.basename(String(rawName || '').trim());
               let clean = base.replace(/[^a-zA-Z0-9._-]/g, '_');
               clean = clean.replace(/^\.+/, '');
-              if (!clean) clean = `documento_${Date.now()}.pdf`;
+              const safeExt = DOC_EXT_REGEX.test(`x${fallbackExt}`) ? fallbackExt : '.pdf';
+              if (!clean) clean = `documento_${Date.now()}${safeExt}`;
               if (!DOC_EXT_REGEX.test(clean)) {
-                clean = clean.replace(/\.[^.]+$/, '') + '.pdf';
+                clean = clean.replace(/\.[^.]+$/, '') + safeExt;
               }
               return clean;
             };
@@ -700,36 +713,39 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
 
             const validateDocBuffer = (buffer: Buffer, fname: string): string | null => {
               const lower = fname.toLowerCase();
+              const detectedExt = detectBufferDocFormat(buffer);
               if (lower.endsWith('.pdf')) {
-                if (buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+                if (detectedExt !== '.pdf') {
+                  if (detectedExt) {
+                    return `El archivo subido es ${detectedExt.toUpperCase()}, pero el nombre de destino termina en .pdf. Cambia la extensión a ${detectedExt} o usa "+ Nuevo Documento".`;
+                  }
                   return 'El archivo seleccionado no tiene una cabecera PDF válida (%PDF-).';
                 }
                 return null;
               }
               if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
-                if (buffer.length < 3 || buffer[0] !== 0xff || buffer[1] !== 0xd8 || buffer[2] !== 0xff) {
+                if (detectedExt !== '.jpg') {
+                  if (detectedExt) {
+                    return `El archivo subido es ${detectedExt.toUpperCase()}, pero el nombre de destino termina en .jpg.`;
+                  }
                   return 'El archivo seleccionado no es una imagen JPG válida.';
                 }
                 return null;
               }
               if (lower.endsWith('.png')) {
-                if (
-                  buffer.length < 8 ||
-                  buffer[0] !== 0x89 ||
-                  buffer[1] !== 0x50 ||
-                  buffer[2] !== 0x4e ||
-                  buffer[3] !== 0x47
-                ) {
+                if (detectedExt !== '.png') {
+                  if (detectedExt) {
+                    return `El archivo subido es ${detectedExt.toUpperCase()}, pero el nombre de destino termina en .png.`;
+                  }
                   return 'El archivo seleccionado no es una imagen PNG válida.';
                 }
                 return null;
               }
               if (lower.endsWith('.webp')) {
-                if (
-                  buffer.length < 12 ||
-                  buffer.subarray(0, 4).toString('ascii') !== 'RIFF' ||
-                  buffer.subarray(8, 12).toString('ascii') !== 'WEBP'
-                ) {
+                if (detectedExt !== '.webp') {
+                  if (detectedExt) {
+                    return `El archivo subido es ${detectedExt.toUpperCase()}, pero el nombre de destino termina en .webp.`;
+                  }
                   return 'El archivo seleccionado no es una imagen WEBP válida.';
                 }
                 return null;
@@ -883,7 +899,6 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
                   return res.end(JSON.stringify({ error: 'filename y base64Data son requeridos' }));
                 }
 
-                const safeName = sanitizeDocName(filename);
                 const cleanBase64 = String(base64Data).replace(/^data:.*?;base64,/i, '');
                 const buffer = Buffer.from(cleanBase64, 'base64');
 
@@ -892,6 +907,9 @@ export const REPO_MODELS_LIST = ${JSON.stringify(snapshot.modelsList, null, 2)};
                   res.setHeader('Content-Type', 'application/json');
                   return res.end(JSON.stringify({ error: 'El archivo está vacío o supera el límite de 25 MB.' }));
                 }
+
+                const detectedExt = detectBufferDocFormat(buffer) || '.pdf';
+                const safeName = sanitizeDocName(filename, detectedExt);
 
                 const magicError = validateDocBuffer(buffer, safeName);
                 if (magicError) {

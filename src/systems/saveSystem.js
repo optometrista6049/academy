@@ -125,6 +125,13 @@ function restoreMissionStateFromSave(save) {
         missionState.objectives = savedMission.objectives && typeof savedMission.objectives === 'object'
             ? { ...savedMission.objectives }
             : {};
+        if (missionState.activeMissionId === 'mission004' && !('returnDocsToTelerin' in missionState.objectives)) {
+            missionState.objectives.returnDocsToTelerin = Boolean(
+                gameState.flags?.deliveredTreatedDocsToTelerin ||
+                gameState.flags?.telerinBoardUnlocked ||
+                gameState.quests?.mission_004 === 'completed'
+            );
+        }
         return;
     }
 
@@ -139,22 +146,34 @@ function restoreMissionStateFromSave(save) {
     );
 
     const woolCount = Number(gameState.itemCounts?.woolTuft || 0);
+    const m4Completed = Boolean(
+        quests.mission_004 === 'completed' ||
+        flags.deliveredTreatedDocsToTelerin ||
+        flags.telerinBoardUnlocked
+    );
 
-    if (quests.mission_004 === 'completed' || flags.deliveredWoolToTeleron) {
+    if (m4Completed) {
         missionState.activeMissionId = 'mission004';
         missionState.activeMissionStatus = 'completed';
         missionState.objectives = {
             openHerbsCrate: true,
             collectWoolTufts: true,
-            deliverWoolToTeleron: true
+            deliverWoolToTeleron: true,
+            returnDocsToTelerin: true
         };
-    } else if (quests.mission_004 === 'active' || flags.talkedToTeleronForM4 || flags.openedHerbsCrate) {
+    } else if (
+        quests.mission_004 === 'active' ||
+        flags.talkedToTeleronForM4 ||
+        flags.openedHerbsCrate ||
+        flags.deliveredWoolToTeleron
+    ) {
         missionState.activeMissionId = 'mission004';
         missionState.activeMissionStatus = 'active';
         missionState.objectives = {
             openHerbsCrate: Boolean(flags.openedHerbsCrate),
             collectWoolTufts: Boolean(flags.deliveredWoolToTeleron || woolCount >= 5),
-            deliverWoolToTeleron: Boolean(flags.deliveredWoolToTeleron)
+            deliverWoolToTeleron: Boolean(flags.deliveredWoolToTeleron),
+            returnDocsToTelerin: Boolean(flags.deliveredTreatedDocsToTelerin || flags.telerinBoardUnlocked)
         };
     } else if (quests.mission_003 === 'completed' || flags.deliveredTelerinChestDoc) {
         missionState.activeMissionId = 'mission003';
@@ -393,8 +412,8 @@ export function getLatestCompletedMission(sourceQuests = {}, sourceFlags = {}) {
         }
     }
 
-    // Compatibilidad retroactiva con Misión 4 (Lana para Telerón)
-    if (sourceFlags && sourceFlags.deliveredWoolToTeleron) {
+    // Compatibilidad retroactiva con Misión 4 (Entrega final a Telerín y tablón)
+    if (sourceFlags && (sourceFlags.deliveredTreatedDocsToTelerin || sourceFlags.telerinBoardUnlocked)) {
         if (!completedList.some(m => m.id === 'mission_004' || m.id === 'mission004')) {
             completedList.push({ id: 'mission_004', order: 4 });
         }

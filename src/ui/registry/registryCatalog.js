@@ -245,6 +245,32 @@ export const registryCatalog = {
 
     },
 
+    hyperopiaEyeSchemeDoc: {
+
+        id: "hyperopiaEyeSchemeDoc",
+
+        type: "document",
+
+        title: "Esquema de ojo hipermétrope",
+
+        description:
+            "Lámina óptica comparativa sobre el enfoque en el ojo emétrope frente al ojo hipermétrope, preparada y tratada por Telerón para completar el archivo visual.",
+
+        thumbnail:
+            "assets/docs/m04_hipermetropia.jpg",
+
+        documentImage:
+            "assets/docs/m04_hipermetropia.jpg",
+
+        downloadFilename:
+            "Esquema_Ojo_Hipermetrope_Monteserin.jpg",
+
+        canOpen: true,
+
+        canArchive: true
+
+    },
+
     shearingShears: {
 
         id: "shearingShears",
@@ -270,9 +296,9 @@ export const registryCatalog = {
         modelUrl: "assets/models/custom/Tijeras_Esquilar.glb",
 
         equipTransform: {
-            position: { x: -0.04, y: 0.14, z: 0.04 },
-            rotation: { x: 68, y: -22, z: -18 },
-            scale: 0.92
+            position: { x: -0.09, y: 0.44, z: 0 },
+            rotation: { x: 50, y: 0, z: 0 },
+            scale: 1
         }
 
     },

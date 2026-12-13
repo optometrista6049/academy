@@ -68,9 +68,23 @@ export const teleronMission4CompleteDialogue = {
 
     pages: [
 
-        '¡Genial! Con estos 5 mechones tengo de sobra para mis pinceles y el tratamiento protector.',
+        '¡Perfecto! Ya he aplicado el tratamiento protector a los documentos. La lana que has traído servirá para reponer existencias y seguir tratando materiales futuros.',
 
-        'Me pongo ya mismo a proteger el esquema del ojo miope y todos tus documentos. ¡Muchas gracias por tu ayuda!'
+        'Ya puedes llevárselos de vuelta a Telerín, junto con este documento adicional que me entregó anteriormente para protegerlo. ¡Muchas gracias por tu ayuda, Aspirante!'
+
+    ]
+
+};
+
+export const teleronReturnToTelerinReminderDialogue = {
+
+    speaker: 'Telerón',
+
+    portrait: './assets/ui/portraits/teleron.png',
+
+    pages: [
+
+        'Recuerda llevar a Telerín todos los documentos protegidos, incluido el adicional que ya hemos tratado. Solo tienes que cruzar el puente de vuelta.'
 
     ]
 

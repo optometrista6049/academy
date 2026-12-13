@@ -85,6 +85,18 @@ export function base64ToPdfBlob(base64OrDataUri, filename = '') {
     return base64ToFileBlob(base64OrDataUri, filename);
 }
 
+function resolveWithTimeout(promise, ms, fallbackValue = undefined) {
+    let timer = null;
+    return Promise.race([
+        promise,
+        new Promise((resolve) => {
+            timer = setTimeout(() => resolve(fallbackValue), ms);
+        })
+    ]).finally(() => {
+        if (timer) clearTimeout(timer);
+    });
+}
+
 function openDatabase() {
     if (typeof indexedDB === 'undefined') {
         return Promise.resolve(null);
@@ -92,6 +104,21 @@ function openDatabase() {
     if (dbPromise) return dbPromise;
 
     dbPromise = new Promise((resolve) => {
+        let settled = false;
+        const finish = (result, resetCache = false) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (resetCache) {
+                dbPromise = null;
+            }
+            resolve(result);
+        };
+
+        const timer = setTimeout(() => {
+            finish(null, true);
+        }, 1800);
+
         try {
             const req = indexedDB.open(DB_NAME, DB_VERSION);
             req.onupgradeneeded = (event) => {
@@ -103,10 +130,11 @@ function openDatabase() {
                     db.createObjectStore(STORE_META, { keyPath: 'key' });
                 }
             };
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => resolve(null);
+            req.onsuccess = () => finish(req.result, false);
+            req.onerror = () => finish(null, true);
+            req.onblocked = () => finish(null, true);
         } catch {
-            resolve(null);
+            finish(null, true);
         }
     });
 
@@ -115,9 +143,19 @@ function openDatabase() {
 
 async function loadIndexedDbState() {
     const db = await openDatabase();
-    if (!db) return;
+    if (!db) return false;
 
-    await new Promise((resolve) => {
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (ok) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(ok);
+        };
+
+        const timer = setTimeout(() => finish(false), 2000);
+
         try {
             const tx = db.transaction([STORE_PDFS, STORE_META], 'readonly');
             const pdfStore = tx.objectStore(STORE_PDFS);
@@ -135,24 +173,32 @@ async function loadIndexedDbState() {
                     }
                 });
             };
+            pdfReq.onerror = () => {};
 
             bindReq.onsuccess = () => {
                 const res = bindReq.result;
                 localBindings = (res && res.bindings && typeof res.bindings === 'object') ? { ...res.bindings } : {};
             };
+            bindReq.onerror = () => {};
 
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => resolve();
+            tx.oncomplete = () => finish(true);
+            tx.onerror = () => finish(false);
+            tx.onabort = () => finish(false);
         } catch {
-            resolve();
+            finish(false);
         }
     });
 }
 
 export async function refreshManifestFromServer() {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 3500) : null;
     try {
         const cacheToken = getRepoBuildTimestamp() || Date.now();
-        const res = await fetch(`./assets/docs/docs_manifest.json?v=${cacheToken}`, { cache: 'no-store' });
+        const res = await fetch(`./assets/docs/docs_manifest.json?v=${cacheToken}`, {
+            cache: 'no-store',
+            signal: controller ? controller.signal : undefined
+        });
         if (!res.ok) return serverManifest;
         const ctype = (res.headers.get('content-type') || '').toLowerCase();
         if (!ctype.includes('application/json') && !ctype.includes('text/plain')) return serverManifest;
@@ -162,6 +208,8 @@ export async function refreshManifestFromServer() {
         }
     } catch {
         // Mantenemos el manifiesto compilado del repositorio como respaldo
+    } finally {
+        if (timer) clearTimeout(timer);
     }
     return serverManifest;
 }
@@ -178,12 +226,21 @@ export function getServerManifestCache() {
 
 export async function initPdfDocumentStore() {
     if (!initPromise) {
-        initPromise = Promise.all([
-            loadIndexedDbState(),
-            refreshManifestFromServer()
-        ]).catch(() => {});
+        const currentInit = Promise.all([
+            loadIndexedDbState().catch(() => false),
+            refreshManifestFromServer().catch(() => serverManifest)
+        ]).then(([idbOk]) => Boolean(idbOk)).catch(() => false);
+
+        initPromise = currentInit;
+        const completed = await resolveWithTimeout(currentInit, 2500, null);
+        if (completed !== true && initPromise === currentInit) {
+            // Si expiró el timeout o IndexedDB quedó bloqueada, no envenenar futuros reintentos
+            initPromise = null;
+        }
+        return;
     }
-    await initPromise;
+
+    await resolveWithTimeout(initPromise, 2500, null);
 }
 
 export async function saveLocalPdfOverride({

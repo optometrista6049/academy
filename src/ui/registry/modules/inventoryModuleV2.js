@@ -131,31 +131,67 @@ export function restoreInventoryFromGameState(){
         }
     }
 
-    if (gameState.flags?.deliveredMicrochips) {
-        ['visualHygieneDoc', 'timeControlDoc'].forEach((docId) => {
+    const docsWithTeleron = Boolean(
+        gameState.flags?.teleronTreatingDocs &&
+        !gameState.flags?.teleronReturnedTreatedDocs &&
+        !gameState.flags?.deliveredWoolToTeleron
+    );
+    const docsReturnedFromTeleron = Boolean(
+        gameState.flags?.teleronReturnedTreatedDocs ||
+        gameState.flags?.deliveredWoolToTeleron
+    );
+    const docsPinnedToBoard = Boolean(
+        gameState.flags?.deliveredTreatedDocsToTelerin ||
+        gameState.flags?.telerinBoardUnlocked
+    );
+
+    if (docsWithTeleron || docsPinnedToBoard) {
+        ['visualHygieneDoc', 'timeControlDoc', 'humanEyeSchemeDoc', 'hyperopiaEyeSchemeDoc'].forEach((docId) => {
+            const idx = inventoryObjects.findIndex((it) => it.id === docId);
+            if (idx !== -1) inventoryObjects.splice(idx, 1);
+        });
+    } else if (docsReturnedFromTeleron && !docsPinnedToBoard) {
+        ['visualHygieneDoc', 'timeControlDoc', 'humanEyeSchemeDoc', 'hyperopiaEyeSchemeDoc'].forEach((docId) => {
             const docItem = registryCatalog[docId];
             if (docItem && !inventoryObjects.some(it => it.id === docItem.id)) {
                 inventoryObjects.push(docItem);
             }
         });
-    }
+    } else {
+        if (gameState.flags?.deliveredMicrochips) {
+            ['visualHygieneDoc', 'timeControlDoc'].forEach((docId) => {
+                const docItem = registryCatalog[docId];
+                if (docItem && !inventoryObjects.some(it => it.id === docItem.id)) {
+                    inventoryObjects.push(docItem);
+                }
+            });
+        }
 
-    if (gameState.flags?.openedColorChest && !gameState.flags?.deliveredTelerinChestDoc) {
-        const eyeSchemeItem = registryCatalog['humanEyeSchemeDoc'];
-        if (eyeSchemeItem && !inventoryObjects.some(it => it.id === eyeSchemeItem.id)) {
-            inventoryObjects.push(eyeSchemeItem);
+        if (gameState.flags?.openedColorChest && !gameState.flags?.talkedToTeleronForM4) {
+            const eyeSchemeItem = registryCatalog['humanEyeSchemeDoc'];
+            if (eyeSchemeItem && !inventoryObjects.some(it => it.id === eyeSchemeItem.id)) {
+                inventoryObjects.push(eyeSchemeItem);
+            }
         }
     }
 
     if (
-        (gameState.flags?.talkedToTeleronForM4 || gameState.quests?.mission_004 === 'active') &&
-        !gameState.flags?.deliveredWoolToTeleron
+        gameState.flags?.talkedToTeleronForM4 ||
+        gameState.quests?.mission_004 === 'active' ||
+        gameState.quests?.mission_004 === 'completed' ||
+        gameState.flags?.deliveredWoolToTeleron
     ) {
         const shearsItem = registryCatalog['shearingShears'];
         if (shearsItem && !inventoryObjects.some(it => it.id === shearsItem.id)) {
             inventoryObjects.push(shearsItem);
         }
+    }
 
+    if (
+        (gameState.flags?.talkedToTeleronForM4 || gameState.quests?.mission_004 === 'active') &&
+        !gameState.flags?.deliveredWoolToTeleron &&
+        gameState.quests?.mission_004 !== 'completed'
+    ) {
         const storedHerbs = Number(gameState.itemCounts?.aromaticHerbs || 0);
         if (storedHerbs > 0) {
             const herbsItem = registryCatalog['aromaticHerbs'];

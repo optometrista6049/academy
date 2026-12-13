@@ -19,5 +19,12 @@
     "title": "Comprensión del ojo miope",
     "catalogId": "humanEyeSchemeDoc",
     "updatedAt": 1796556000000
+  },
+  "m04_hipermetropia.jpg": {
+    "missionId": "mission004",
+    "missionLabel": "Misión 4: Lana para los Pinceles",
+    "title": "Esquema de ojo hipermétrope",
+    "catalogId": "hyperopiaEyeSchemeDoc",
+    "updatedAt": 1797151136321
   }
 }

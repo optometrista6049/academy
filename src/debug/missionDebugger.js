@@ -72,6 +72,10 @@ function resetBaseStateForPreset() {
     gameState.flags.telerinSentToTeleron = false;
     gameState.flags.talkedToTeleronAfterTelerin = false;
     gameState.flags.talkedToTeleronForM4 = false;
+    gameState.flags.teleronTreatingDocs = false;
+    gameState.flags.teleronReturnedTreatedDocs = false;
+    gameState.flags.pendingReturnDocsToTelerin = false;
+    gameState.flags.deliveredTreatedDocsToTelerin = false;
     gameState.flags.openedHerbsCrate = false;
     gameState.flags.deliveredWoolToTeleron = false;
     gameState.flags.telerinBoardUnlocked = false;
@@ -384,13 +388,152 @@ export const MISSION_PRESETS = [
             applyM1M2AndM3CompletedBase();
             gameState.flags.talkedToTeleronAfterTelerin = true;
             gameState.flags.talkedToTeleronForM4 = true;
+            gameState.flags.teleronTreatingDocs = true;
             gameState.flags.openedHerbsCrate = true;
             gameState.quests.mission_004 = 'active';
             startMissionFromData(mission004);
             completeObjective('openHerbsCrate');
+            removeInventoryItem('visualHygieneDoc');
+            removeInventoryItem('timeControlDoc');
+            removeInventoryItem('humanEyeSchemeDoc');
             addInventoryItem('shearingShears');
             addInventoryItem('aromaticHerbs', 10);
             teleportPlayer(-188, 0, -31);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            syncWoodenCrateVisualState();
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
+    },
+    {
+        id: 'm4_wool_ready',
+        name: 'Misión 4 (Paso 3): 5/5 Mechones listos para Telerón',
+        description: 'Tienes los 5 mechones de lana (y hierba sobrante). Te sitúa frente a Telerón para entregarlos y recuperar los 4 documentos protegidos.',
+        apply() {
+            applyM1M2AndM3CompletedBase();
+            gameState.flags.talkedToTeleronAfterTelerin = true;
+            gameState.flags.talkedToTeleronForM4 = true;
+            gameState.flags.teleronTreatingDocs = true;
+            gameState.flags.openedHerbsCrate = true;
+            gameState.quests.mission_004 = 'active';
+            startMissionFromData(mission004);
+            completeObjective('openHerbsCrate');
+            completeObjective('collectWoolTufts');
+            removeInventoryItem('visualHygieneDoc');
+            removeInventoryItem('timeControlDoc');
+            removeInventoryItem('humanEyeSchemeDoc');
+            addInventoryItem('shearingShears');
+            addInventoryItem('aromaticHerbs', 2);
+            addInventoryItem('woolTuft', 5);
+            const tPos = resolveTeleronPosition();
+            teleportPlayer(tPos.x + 2.2, 0, tPos.z - 2.0);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            syncWoodenCrateVisualState();
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
+    },
+    {
+        id: 'm4_return_telerin_unarchived',
+        name: 'Misión 4 (Paso 4a): Volver a Telerín (sin archivar)',
+        description: 'Telerón ya protegió los 4 documentos (aún sin archivar). Te sitúa frente a Telerín para probar el aviso de archivo previo.',
+        apply() {
+            applyM1M2AndM3CompletedBase();
+            gameState.flags.talkedToTeleronAfterTelerin = true;
+            gameState.flags.talkedToTeleronForM4 = true;
+            gameState.flags.openedHerbsCrate = true;
+            gameState.flags.teleronTreatingDocs = false;
+            gameState.flags.teleronReturnedTreatedDocs = true;
+            gameState.flags.pendingReturnDocsToTelerin = true;
+            gameState.flags.deliveredWoolToTeleron = true;
+            gameState.quests.mission_004 = 'active';
+            startMissionFromData(mission004);
+            completeObjective('openHerbsCrate');
+            completeObjective('collectWoolTufts');
+            completeObjective('deliverWoolToTeleron');
+            addInventoryItem('shearingShears');
+            addInventoryItem('hyperopiaEyeSchemeDoc');
+            const tPos = resolveTelerinPosition();
+            teleportPlayer(tPos.x + 1.8, 0, tPos.z + 1.8);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            syncWoodenCrateVisualState();
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
+    },
+    {
+        id: 'm4_return_telerin_archived',
+        name: 'Misión 4 (Paso 4b): Volver a Telerín (4 archivados)',
+        description: 'Los 4 documentos protegidos ya están en Inventario y en Archivo. Te sitúa frente a Telerín para la entrega directa al tablón.',
+        apply() {
+            applyM1M2AndM3CompletedBase();
+            gameState.flags.talkedToTeleronAfterTelerin = true;
+            gameState.flags.talkedToTeleronForM4 = true;
+            gameState.flags.openedHerbsCrate = true;
+            gameState.flags.teleronTreatingDocs = false;
+            gameState.flags.teleronReturnedTreatedDocs = true;
+            gameState.flags.pendingReturnDocsToTelerin = true;
+            gameState.flags.deliveredWoolToTeleron = true;
+            gameState.quests.mission_004 = 'active';
+            startMissionFromData(mission004);
+            completeObjective('openHerbsCrate');
+            completeObjective('collectWoolTufts');
+            completeObjective('deliverWoolToTeleron');
+            addInventoryItem('shearingShears');
+            addInventoryItem('hyperopiaEyeSchemeDoc');
+            archiveItem('visualHygieneDoc');
+            archiveItem('timeControlDoc');
+            archiveItem('humanEyeSchemeDoc');
+            archiveItem('hyperopiaEyeSchemeDoc');
+            const tPos = resolveTelerinPosition();
+            teleportPlayer(tPos.x + 1.8, 0, tPos.z + 1.8);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            syncWoodenCrateVisualState();
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
+    },
+    {
+        id: 'm4_completed',
+        name: 'Misión 4 (Finalizada): Tablón de anuncios activo',
+        description: 'Misión 4 completada. Documentos colocados en el tablón de anuncios y tijeras conservadas en el Inventario.',
+        apply() {
+            applyM1M2AndM3CompletedBase();
+            gameState.flags.talkedToTeleronAfterTelerin = true;
+            gameState.flags.talkedToTeleronForM4 = true;
+            gameState.flags.openedHerbsCrate = true;
+            gameState.flags.teleronTreatingDocs = false;
+            gameState.flags.teleronReturnedTreatedDocs = true;
+            gameState.flags.pendingReturnDocsToTelerin = false;
+            gameState.flags.deliveredWoolToTeleron = true;
+            gameState.flags.deliveredTreatedDocsToTelerin = true;
+            gameState.flags.telerinBoardUnlocked = true;
+            gameState.quests.mission_004 = 'completed';
+            startMissionFromData(mission004);
+            completeObjective('openHerbsCrate');
+            completeObjective('collectWoolTufts');
+            completeObjective('deliverWoolToTeleron');
+            completeObjective('returnDocsToTelerin');
+            completeActiveMission();
+            archiveItem('visualHygieneDoc');
+            archiveItem('timeControlDoc');
+            archiveItem('humanEyeSchemeDoc');
+            archiveItem('hyperopiaEyeSchemeDoc');
+            removeInventoryItem('visualHygieneDoc');
+            removeInventoryItem('timeControlDoc');
+            removeInventoryItem('humanEyeSchemeDoc');
+            removeInventoryItem('hyperopiaEyeSchemeDoc');
+            addInventoryItem('shearingShears');
+            const bPos = resolveNoticeBoardFrontTeleport();
+            teleportPlayer(bPos.x, 0, bPos.z);
             syncMuebleDrawerTransform({ syncState: true });
             syncColorChestVisualState();
             syncWoodenCrateVisualState();
@@ -470,6 +613,28 @@ function resolveChestFrontTeleport() {
     return {
         x: cx + Math.sin(rotY) * 2.1,
         z: cz + Math.cos(rotY) * 2.1
+    };
+}
+
+function resolveNoticeBoardFrontTeleport() {
+    const entries = getActiveWorldMeshes();
+    const board = entries.find((e) => {
+        const id = e?.id || '';
+        const sourceId = e?.data?.sourceId || '';
+        const name = (e?.data?.name || '').toLowerCase();
+        return (
+            id === 'world_obj_1796279434211_n7don' ||
+            sourceId === 'item_1796107943785' ||
+            name.includes('tablon') ||
+            name.includes('tablón')
+        );
+    });
+    const bx = board?.mesh?.position?.x ?? -142.15;
+    const bz = board?.mesh?.position?.z ?? -203.45;
+    const rotY = board?.mesh?.rotation?.y ?? 1.8325957;
+    return {
+        x: bx + Math.sin(rotY) * 2.1,
+        z: bz + Math.cos(rotY) * 2.1
     };
 }
 

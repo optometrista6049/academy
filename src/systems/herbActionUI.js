@@ -1,10 +1,12 @@
 import { runtimeState } from '../state/runtimeState.js';
+import { gameState } from '../state/gameState.js';
 import { dialogueState } from '../dialogue/dialogueState.js';
 import { isInputLocked } from './inputLockSystem.js';
 import { isMuebleCinematicActive } from '../cinematics/muebleCinematic.js';
 import { isColorChestPuzzleActive } from '../cinematics/colorChestPuzzle.js';
 import { isWoodenCratePuzzleActive } from '../cinematics/woodenCratePuzzle.js';
 import { isShearingCinematicActive } from '../cinematics/sheepShearingCinematic.js';
+import { isNoticeBoardViewerOpen } from '../ui/noticeBoardViewer.js';
 import {
     canPlaceHerbBait,
     getActiveHerbBait,
@@ -60,7 +62,15 @@ function canUseHerbDropRightNow() {
         isMuebleCinematicActive() ||
         isColorChestPuzzleActive() ||
         isWoodenCratePuzzleActive() ||
-        isShearingCinematicActive()
+        isShearingCinematicActive() ||
+        isNoticeBoardViewerOpen()
+    ) {
+        return false;
+    }
+    if (
+        getInventoryItemCount('woolTuft') >= 5 ||
+        gameState.flags?.deliveredWoolToTeleron ||
+        gameState.quests?.mission_004 === 'completed'
     ) {
         return false;
     }

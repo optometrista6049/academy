@@ -91,7 +91,9 @@ export const mission004 = {
 
         collectWoolTufts: false,
 
-        deliverWoolToTeleron: false
+        deliverWoolToTeleron: false,
+
+        returnDocsToTelerin: false
 
     }
 

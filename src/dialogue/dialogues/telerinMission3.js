@@ -68,3 +68,53 @@ export const telerinGoToTeleronReminderDialogue = {
     ]
 
 };
+
+export const telerinMission4PendingArchiveDialogue = {
+
+    speaker: 'Telerín',
+
+    portrait: './assets/ui/portraits/telerin.png',
+
+    pages: [
+
+        '¡Genial, has traído los tres documentos protegidos y también el esquema adicional del ojo hipermétrope! El tratamiento protector les vendrá de maravilla.',
+
+        'Son guías fundamentales para la preparación de cada aspirante, así que deben quedar expuestas en el tablón de anuncios de la Academia.',
+
+        'Ten en cuenta que, en cuanto me los entregues para el tablón, dejarán de estar en tu inventario y ya no podrás adjuntarlos a tu Archivo personal. Si aún te falta alguno por archivar en tu Registro, es el momento de hacerlo; de todas formas, siempre podrás consultarlos en el tablón cuando quieras.'
+
+    ]
+
+};
+
+export const telerinMission4DeliveredConfirmDialogue = {
+
+    speaker: 'Telerín',
+
+    portrait: './assets/ui/portraits/telerin.png',
+
+    pages: [
+
+        '¡Perfecto! Ya he colocado los cuatro documentos protegidos en el tablón de anuncios junto a la cabaña para que cualquier aspirante pueda consultarlos cuando lo necesite.',
+
+        '¡Muchas gracias por completar este encargo entre ambas orillas, Aspirante!'
+
+    ]
+
+};
+
+export const telerinMission4ReadyToPinDialogue = {
+
+    speaker: 'Telerín',
+
+    portrait: './assets/ui/portraits/telerin.png',
+
+    pages: [
+
+        '¡Genial, has traído los tres documentos protegidos y también el esquema adicional del ojo hipermétrope! Veo además que ya los tienes todos guardados en tu Archivo personal.',
+
+        'Voy a colocarlos ahora mismo en el tablón de anuncios junto a la cabaña para que cualquier aspirante pueda consultarlos siempre que quiera. ¡Muchas gracias por completar este encargo entre ambas orillas, Aspirante!'
+
+    ]
+
+};

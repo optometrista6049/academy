@@ -93,15 +93,29 @@ const GLB_STORE_NAME = 'glb_models';
 function openGlbDatabase() {
     return new Promise((resolve, reject) => {
         if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB no disponible'));
-        const request = indexedDB.open(GLB_DB_NAME, 1);
-        request.onupgradeneeded = (e) => {
-            const db = e.target.result;
-            if (!db.objectStoreNames.contains(GLB_STORE_NAME)) {
-                db.createObjectStore(GLB_STORE_NAME, { keyPath: 'key' });
-            }
+        let settled = false;
+        const finish = (err, db) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (err) reject(err);
+            else resolve(db);
         };
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
+        const timer = setTimeout(() => finish(new Error('Tiempo de espera agotado abriendo IndexedDB de modelos'), null), 1800);
+        try {
+            const request = indexedDB.open(GLB_DB_NAME, 1);
+            request.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains(GLB_STORE_NAME)) {
+                    db.createObjectStore(GLB_STORE_NAME, { keyPath: 'key' });
+                }
+            };
+            request.onsuccess = () => finish(null, request.result);
+            request.onerror = () => finish(request.error || new Error('Error abriendo IndexedDB de modelos'), null);
+            request.onblocked = () => finish(new Error('IndexedDB de modelos bloqueada'), null);
+        } catch (err) {
+            finish(err, null);
+        }
     });
 }
 
@@ -109,16 +123,29 @@ export async function storeGlbInLocalCache(key, arrayBufferOrBase64, filename) {
     try {
         const db = await openGlbDatabase();
         return new Promise((resolve) => {
-            const tx = db.transaction(GLB_STORE_NAME, 'readwrite');
-            const store = tx.objectStore(GLB_STORE_NAME);
-            store.put({
-                key,
-                filename: filename || key,
-                data: arrayBufferOrBase64,
-                timestamp: Date.now()
-            });
-            tx.oncomplete = () => resolve(true);
-            tx.onerror = () => resolve(false);
+            let settled = false;
+            const finish = (ok) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(ok);
+            };
+            const timer = setTimeout(() => finish(false), 2000);
+            try {
+                const tx = db.transaction(GLB_STORE_NAME, 'readwrite');
+                const store = tx.objectStore(GLB_STORE_NAME);
+                store.put({
+                    key,
+                    filename: filename || key,
+                    data: arrayBufferOrBase64,
+                    timestamp: Date.now()
+                });
+                tx.oncomplete = () => finish(true);
+                tx.onerror = () => finish(false);
+                tx.onabort = () => finish(false);
+            } catch {
+                finish(false);
+            }
         });
     } catch (_) {
         return false;
@@ -129,11 +156,24 @@ export async function getGlbFromLocalCache(key) {
     try {
         const db = await openGlbDatabase();
         return new Promise((resolve) => {
-            const tx = db.transaction(GLB_STORE_NAME, 'readonly');
-            const store = tx.objectStore(GLB_STORE_NAME);
-            const req = store.get(key);
-            req.onsuccess = () => resolve(req.result?.data || null);
-            req.onerror = () => resolve(null);
+            let settled = false;
+            const finish = (val) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(val);
+            };
+            const timer = setTimeout(() => finish(null), 1800);
+            try {
+                const tx = db.transaction(GLB_STORE_NAME, 'readonly');
+                const store = tx.objectStore(GLB_STORE_NAME);
+                const req = store.get(key);
+                req.onsuccess = () => finish(req.result?.data || null);
+                req.onerror = () => finish(null);
+                tx.onabort = () => finish(null);
+            } catch {
+                finish(null);
+            }
         });
     } catch (_) {
         return null;
@@ -145,11 +185,24 @@ async function deleteGlbFromLocalCache(key) {
     try {
         const db = await openGlbDatabase();
         await new Promise((resolve) => {
-            const tx = db.transaction(GLB_STORE_NAME, 'readwrite');
-            const store = tx.objectStore(GLB_STORE_NAME);
-            store.delete(key);
-            tx.oncomplete = () => resolve(true);
-            tx.onerror = () => resolve(false);
+            let settled = false;
+            const finish = (ok) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(ok);
+            };
+            const timer = setTimeout(() => finish(false), 1800);
+            try {
+                const tx = db.transaction(GLB_STORE_NAME, 'readwrite');
+                const store = tx.objectStore(GLB_STORE_NAME);
+                store.delete(key);
+                tx.oncomplete = () => finish(true);
+                tx.onerror = () => finish(false);
+                tx.onabort = () => finish(false);
+            } catch {
+                finish(false);
+            }
         });
     } catch (_) {}
 }
