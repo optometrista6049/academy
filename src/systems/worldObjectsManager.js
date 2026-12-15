@@ -319,16 +319,73 @@ export async function syncServerModelsCatalog() {
     return getUploadedModelsCatalog();
 }
 
+function arrayBufferToBase64String(buf) {
+    const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    const chunkSize = 0x8000;
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        const sub = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+        binary += String.fromCharCode(...sub);
+    }
+    return btoa(binary);
+}
+
 /**
- * Revisa el catálogo local y auto-restaura en el servidor cualquier .GLB que exista en IndexedDB pero falte en disco.
+ * Revisa el catálogo local y auto-restaura en el servidor cualquier .GLB/.GLTF que exista en IndexedDB pero falte en disco.
  */
 export async function syncCachedModelsToServer() {
-    if (typeof window === 'undefined' || !isLocalEditorRuntime()) return;
+    if (typeof window === 'undefined' || !isLocalEditorRuntime() || !isViteDevServerRuntime()) return { restored: 0 };
     const catalog = getUploadedModelsCatalog();
+    let restored = 0;
+
     for (const item of catalog) {
         if (!item?.url || item.url.startsWith('blob:')) continue;
-        await checkGlbAvailability(item.url, item.filename);
+        const avail = await checkGlbAvailability(item.url, item.filename);
+        if (avail.onServer || !avail.inCache) continue;
+
+        const targetName = avail.filename || item.filename || (item.url.split('/').pop() || '').split('?')[0];
+        if (!targetName || !/\.(glb|gltf)$/i.test(targetName)) continue;
+
+        try {
+            const cachedRaw =
+                (item.url ? await getGlbFromLocalCache(item.url) : null) ||
+                (targetName ? await getGlbFromLocalCache(targetName) : null);
+            if (!cachedRaw) continue;
+
+            let base64Data = null;
+            if (typeof cachedRaw === 'string') {
+                base64Data = cachedRaw.includes('base64,')
+                    ? cachedRaw
+                    : `data:application/octet-stream;base64,${cachedRaw}`;
+            } else if (cachedRaw instanceof ArrayBuffer || ArrayBuffer.isView(cachedRaw)) {
+                base64Data = `data:application/octet-stream;base64,${arrayBufferToBase64String(cachedRaw)}`;
+            }
+            if (!base64Data) continue;
+
+            const res = await fetch('/api/upload-custom-model', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    filename: targetName,
+                    base64Data
+                })
+            });
+            const ctype = (res.headers.get('content-type') || '').toLowerCase();
+            if (res.ok && ctype.includes('application/json')) {
+                const json = await res.json().catch(() => null);
+                if (json?.success) {
+                    restored++;
+                    await deleteGlbFromLocalCache(item.url).catch(() => {});
+                    await deleteGlbFromLocalCache(targetName).catch(() => {});
+                }
+            }
+        } catch (_) {}
     }
+
+    if (restored > 0) {
+        await syncServerModelsCatalog().catch(() => {});
+    }
+    return { restored };
 }
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);

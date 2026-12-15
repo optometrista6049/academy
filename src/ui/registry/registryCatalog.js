@@ -3,6 +3,8 @@
 // Catálogo general de objetos del Registro
 // ======================================================
 
+import { SUCTION_PISTOL_EQUIP_TRANSFORM } from "../../player/playerEquipment.js";
+
 export const registryCatalog = {
 
     furnitureKey: {
@@ -352,6 +354,126 @@ export const registryCatalog = {
         canArchive: false,
 
         canEquip: false
+
+    },
+
+    suctionPistol: {
+
+        id: "suctionPistol",
+
+        type: "item",
+
+        title: "Pistola de Ventosas",
+
+        description:
+            "Pistola de agua a presión adaptada con dardos de ventosa para recuperar documentos sin dañar a los animales. Equípala en la mano derecha junto al arroyo, activa la mira (tecla Q en PC o botón de mira en móvil) y dispara cuando el documento quede quieto sobre la orilla.",
+
+        thumbnail:
+            "assets/registry/inventory/suctionPistol.svg",
+
+        canOpen: false,
+
+        canArchive: false,
+
+        canEquip: true,
+
+        equipSocket: "rightHand",
+
+        proceduralType: "suctionPistol",
+
+        equipTransform: SUCTION_PISTOL_EQUIP_TRANSFORM
+
+    },
+
+    astigmatismPiece1: {
+
+        id: "astigmatismPiece1",
+
+        type: "item",
+
+        title: "Fragmento 1/3: Esquema de astigmatismo",
+
+        description:
+            "Primer tercio superior de la lámina sobre el astigmatismo, recuperado en un tira y afloja junto a la orilla del arroyo. Reúne los 3 fragmentos para que Telerón pueda restaurar el documento completo.",
+
+        thumbnail:
+            "assets/registry/inventory/docPiece1.svg",
+
+        canOpen: false,
+
+        canArchive: false,
+
+        canEquip: false
+
+    },
+
+    astigmatismPiece2: {
+
+        id: "astigmatismPiece2",
+
+        type: "item",
+
+        title: "Fragmento 2/3: Esquema de astigmatismo",
+
+        description:
+            "Segundo fragmento central de la lámina sobre el astigmatismo, recuperado tras otro duelo con la Pistola de Ventosas. Reúne los 3 fragmentos y llévaselos a Telerón.",
+
+        thumbnail:
+            "assets/registry/inventory/docPiece2.svg",
+
+        canOpen: false,
+
+        canArchive: false,
+
+        canEquip: false
+
+    },
+
+    astigmatismPiece3: {
+
+        id: "astigmatismPiece3",
+
+        type: "item",
+
+        title: "Fragmento 3/3: Esquema de astigmatismo",
+
+        description:
+            "Último tercio de la lámina sobre el astigmatismo, recuperado cerca del nacimiento del arroyo. Ya tienes los 3 fragmentos: llévaselos a Telerón para restaurar el documento completo.",
+
+        thumbnail:
+            "assets/registry/inventory/docPiece3.svg",
+
+        canOpen: false,
+
+        canArchive: false,
+
+        canEquip: false
+
+    },
+
+    astigmatismEyeSchemeDoc: {
+
+        id: "astigmatismEyeSchemeDoc",
+
+        type: "document",
+
+        title: "Esquema de ojo astigmático",
+
+        description:
+            "Lámina óptica comparativa sobre el enfoque en el ojo emétrope frente al ojo astigmático y su corrección con lente tórica, recuperada por fragmentos junto al arroyo y restaurada por Telerón.",
+
+        thumbnail:
+            "assets/docs/m05_astigmatismo.jpg",
+
+        documentImage:
+            "assets/docs/m05_astigmatismo.jpg",
+
+        downloadFilename:
+            "Esquema_Ojo_Astigmatico_Monteserin.jpg",
+
+        canOpen: true,
+
+        canArchive: true
 
     }
 

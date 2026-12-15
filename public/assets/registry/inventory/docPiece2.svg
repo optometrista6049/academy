@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <ellipse cx="256" cy="434" rx="132" ry="20" fill="#1e293b" opacity="0.2" />
+  <!-- Trozo 2/3: franja central rasgada arriba y abajo -->
+  <path d="M92 174 L144 148 L196 182 L252 142 L308 176 L362 146 L418 170 V318 L374 344 L318 312 L262 350 L206 318 L146 346 L92 316 Z" fill="#fef3c7" stroke="#1f140e" stroke-width="14" stroke-linejoin="round" />
+  <!-- Lente tórica y rayos -->
+  <ellipse cx="222" cy="244" rx="22" ry="52" fill="#bae6fd" stroke="#0369a1" stroke-width="10" />
+  <path d="M126 226 H216 L340 244" fill="none" stroke="#2563eb" stroke-width="8" stroke-linecap="round" />
+  <path d="M126 262 H216 L340 244" fill="none" stroke="#15803d" stroke-width="8" stroke-linecap="round" />
+  <circle cx="340" cy="244" r="10" fill="#dc2626" />
+  <!-- Etiqueta 2/3 -->
+  <rect x="296" y="268" width="96" height="50" rx="12" fill="#0284c7" stroke="#1f140e" stroke-width="9" />
+  <text x="344" y="304" font-family="system-ui, sans-serif" font-size="30" font-weight="900" fill="#ffffff" text-anchor="middle">2 / 3</text>
+</svg>

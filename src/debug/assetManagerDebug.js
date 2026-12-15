@@ -42,7 +42,8 @@ import {
     getUploadedModelsCatalog,
     deleteUploadedModel,
     getGlbFromLocalCache,
-    normalizeCustomModelUrl
+    normalizeCustomModelUrl,
+    syncCachedModelsToServer
 } from '../systems/worldObjectsManager.js';
 import {
     getGitHubConfig,
@@ -995,6 +996,7 @@ function setupUnifiedAssetManager(container = null) {
     // RANURA 4: MODELOS 3D (.GLB / .GLTF)
     // ======================================================
     async function refreshGlbModelsLibrary() {
+        await syncCachedModelsToServer().catch(() => {});
         const baselineModels = getRepoBaselineModelsList();
         const baselineMap = new Map(baselineModels.map((m) => [String(m.filename || '').toLowerCase(), m]));
         const merged = new Map();

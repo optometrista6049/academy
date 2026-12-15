@@ -101,6 +101,30 @@ export const mission004 = {
 
 
 // ======================================================
+// MISIÓN 005
+// El Documento Travieso
+// ======================================================
+
+export const mission005 = {
+
+    id: 'mission005',
+
+    title: 'Misión 5: El Documento Travieso',
+
+    objectives: {
+
+        recoverAstigmatismPieces: false,
+
+        repairDocWithTeleron: false,
+
+        deliverAstigmatismDocToTelerin: false
+
+    }
+
+};
+
+
+// ======================================================
 // CATÁLOGO DE MISIONES
 // ======================================================
 
@@ -112,6 +136,8 @@ export const missions = {
 
     mission003,
 
-    mission004
+    mission004,
+
+    mission005
 
 };

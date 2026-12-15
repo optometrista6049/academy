@@ -97,7 +97,9 @@ export const telerinMission4DeliveredConfirmDialogue = {
 
         '¡Perfecto! Ya he colocado los cuatro documentos protegidos en el tablón de anuncios junto a la cabaña para que cualquier aspirante pueda consultarlos cuando lo necesite.',
 
-        '¡Muchas gracias por completar este encargo entre ambas orillas, Aspirante!'
+        '¡Muchas gracias por completar este encargo entre ambas orillas, Aspirante!',
+
+        'Ah, antes de que te vayas: hace un momento pasó Monty por aquí preguntando por ti. Me comentó que necesita ayuda con un contratiempo junto al arroyo. Pásate a hablar con él en cuanto puedas.'
 
     ]
 
@@ -113,7 +115,75 @@ export const telerinMission4ReadyToPinDialogue = {
 
         '¡Genial, has traído los tres documentos protegidos y también el esquema adicional del ojo hipermétrope! Veo además que ya los tienes todos guardados en tu Archivo personal.',
 
-        'Voy a colocarlos ahora mismo en el tablón de anuncios junto a la cabaña para que cualquier aspirante pueda consultarlos siempre que quiera. ¡Muchas gracias por completar este encargo entre ambas orillas, Aspirante!'
+        'Voy a colocarlos ahora mismo en el tablón de anuncios junto a la cabaña para que cualquier aspirante pueda consultarlos siempre que quiera. ¡Muchas gracias por completar este encargo entre ambas orillas, Aspirante!',
+
+        'Ah, antes de que te vayas: hace un momento pasó Monty por aquí preguntando por ti. Me comentó que necesita ayuda con un contratiempo junto al arroyo. Pásate a hablar con él en cuanto puedas.'
+
+    ]
+
+};
+
+export const telerinMission5GoToMontyReminderDialogue = {
+
+    speaker: 'Telerín',
+
+    portrait: './assets/ui/portraits/telerin.png',
+
+    pages: [
+
+        'Recuerda pasarte a ver a Monty. Me comentó que te estaba buscando porque necesita ayuda con un contratiempo bastante curioso.',
+
+        'En cuanto hables con él te contará exactamente qué ha ocurrido.'
+
+    ]
+
+};
+
+export const telerinMission5PendingArchiveDialogue = {
+
+    speaker: 'Telerín',
+
+    portrait: './assets/ui/portraits/telerin.png',
+
+    pages: [
+
+        '¡Qué buena noticia! Veo que traes el esquema sobre el astigmatismo perfectamente restaurado por Telerón.',
+
+        'Es una lámina imprescindible para la formación de cada aspirante, así que debemos colocarla también en el tablón de anuncios de la Academia.',
+
+        'Ten en cuenta que, en cuanto me la entregues para el tablón, dejará de estar en tu inventario y ya no podrás adjuntarla a tu Archivo personal. Si aún no la has archivado en tu Registro, puedes hacerlo ahora; igualmente podrás consultarla siempre en el tablón.'
+
+    ]
+
+};
+
+export const telerinMission5DeliveredConfirmDialogue = {
+
+    speaker: 'Telerín',
+
+    portrait: './assets/ui/portraits/telerin.png',
+
+    pages: [
+
+        '¡Perfecto! Ya he colocado también el esquema de ojo astigmático en el tablón de anuncios junto a la cabaña.',
+
+        '¡Muchísimas gracias por recuperar el documento y completar todo este proceso, Aspirante!'
+
+    ]
+
+};
+
+export const telerinMission5ReadyToPinDialogue = {
+
+    speaker: 'Telerín',
+
+    portrait: './assets/ui/portraits/telerin.png',
+
+    pages: [
+
+        '¡Estupendo! Has traído el esquema sobre el astigmatismo restaurado por Telerón y veo además que ya lo tienes guardado en tu Archivo personal.',
+
+        'Voy a colocarlo ahora mismo en el tablón de anuncios junto a la cabaña para que cualquier aspirante pueda consultarlo siempre que lo necesite. ¡Muchísimas gracias por completar esta misión, Aspirante!'
 
     ]
 

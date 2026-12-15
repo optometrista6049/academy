@@ -282,6 +282,77 @@ function getMissionsList() {
         });
     }
 
+    const hasMission5Started = Boolean(
+        gameState.quests?.mission_005 === "active" ||
+        gameState.quests?.mission_005 === "completed" ||
+        gameState.flags?.talkedToMontyForM5 ||
+        gameState.flags?.m05DocRepaired ||
+        gameState.flags?.m05DocDeliveredToTelerin
+    );
+
+    if (hasMission5Started) {
+        const invPieces = ["astigmatismPiece1", "astigmatismPiece2", "astigmatismPiece3"]
+            .filter((id) => hasInventoryItem(id)).length;
+        const piecesRecovered = Math.min(
+            3,
+            Math.max(Number(gameState.flags?.m05PiecesRecovered || 0), invPieces)
+        );
+        const docRepaired = Boolean(
+            gameState.flags?.m05DocRepaired ||
+            hasInventoryItem("astigmatismEyeSchemeDoc") ||
+            gameState.flags?.m05DocDeliveredToTelerin ||
+            gameState.quests?.mission_005 === "completed"
+        );
+        const allPiecesRecovered = docRepaired || piecesRecovered >= 3;
+        const deliveredToTelerin = Boolean(
+            gameState.flags?.m05DocDeliveredToTelerin ||
+            gameState.quests?.mission_005 === "completed"
+        );
+
+        const m5Objectives = [
+            {
+                title: "Recuperar los 3 fragmentos del documento",
+                desc: allPiecesRecovered
+                    ? "Has recuperado los 3 fragmentos de la lámina sobre el astigmatismo junto al arroyo."
+                    : `Equipa la Pistola de Ventosas, acércate en sigilo al perro por la orilla del arroyo opuesta a Gran Lago y recupera los 3 fragmentos (${piecesRecovered}/3).`,
+                status: allPiecesRecovered ? "completed" : "active",
+                icon: allPiecesRecovered ? "✅" : "⏳"
+            }
+        ];
+
+        if (allPiecesRecovered) {
+            m5Objectives.push({
+                title: "Reparar la lámina con Telerón",
+                desc: docRepaired
+                    ? "Telerón ha unido los 3 fragmentos y restaurado «Esquema de ojo astigmático»."
+                    : "Lleva los 3 fragmentos del documento a Telerón para que pueda repararlos y unirlos en una sola pieza.",
+                status: docRepaired ? "completed" : "active",
+                icon: docRepaired ? "✅" : "⏳"
+            });
+        }
+
+        if (docRepaired) {
+            m5Objectives.push({
+                title: "Entregar «Esquema de ojo astigmático» a Telerín",
+                desc: deliveredToTelerin
+                    ? "Has entregado el documento restaurado a Telerín y ya puede consultarse en el tablón de anuncios."
+                    : "Entrega el «Esquema de ojo astigmático» restaurado a Telerín para que lo coloque en el tablón de anuncios (archívalo antes si quieres conservarlo en tu Archivo personal).",
+                status: deliveredToTelerin ? "completed" : "active",
+                icon: deliveredToTelerin ? "✅" : "⏳"
+            });
+        }
+
+        missionsList.push({
+            id: "mission_005",
+            title: "Misión 5: El Documento Travieso",
+            status: deliveredToTelerin ? "completed" : "active",
+            statusLabel: deliveredToTelerin ? "COMPLETADA" : "EN CURSO",
+            description:
+                "Ayuda a Monty a recuperar con la Pistola de Ventosas la lámina sobre el astigmatismo que se llevó el perro junto al arroyo, repárala con Telerón y entrégasela a Telerín para el tablón de anuncios.",
+            objectives: m5Objectives
+        });
+    }
+
     return missionsList;
 }
 

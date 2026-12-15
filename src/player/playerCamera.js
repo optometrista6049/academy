@@ -27,6 +27,10 @@ import {
     isInputLocked
 } from '../systems/inputLockSystem.js';
 
+import {
+    isSuctionAimingActive
+} from '../systems/suctionPistolSystem.js';
+
 // =====================================================
 // CAMERA STATE
 // =====================================================
@@ -47,7 +51,10 @@ addEventListener("mousedown", (e) => {
 
     if (e.button !== 0) return;
 
-    if (runtimeState.isGodMode || isInputLocked()) return;
+    if (runtimeState.isGodMode || isInputLocked() || isSuctionAimingActive()) {
+        drag = false;
+        return;
+    }
 
     if (e.target && e.target.tagName !== 'CANVAS' && e.target !== document.body && e.target !== document.documentElement) {
         return;
@@ -67,7 +74,10 @@ addEventListener("mousemove",e=>{
 
     if(runtimeState.isGodMode) return;
 
-    if(isInputLocked()) return;
+    if(isInputLocked() || isSuctionAimingActive()) {
+        drag = false;
+        return;
+    }
 
     if(!drag) return;
 
@@ -101,7 +111,10 @@ let pinchDistance = null;
 
 addEventListener("touchmove",(e)=>{
 	
-	if(runtimeState.isGodMode || isInputLocked()) return;
+	if(runtimeState.isGodMode || isInputLocked() || isSuctionAimingActive()) {
+        resetTouchAndDrag();
+        return;
+    }
 
     // =====================================================
     // RIGHT SIDE TOUCHES
@@ -284,7 +297,7 @@ addEventListener("blur", resetTouchAndDrag, { passive:true });
 
 addEventListener("wheel", e => {
 	
-	if(runtimeState.isGodMode || isInputLocked()) return;
+	if(runtimeState.isGodMode || isInputLocked() || isSuctionAimingActive()) return;
 
 	if (e.target && e.target.tagName !== 'CANVAS' && e.target !== document.body && e.target !== document.documentElement) {
 		return;

@@ -89,3 +89,37 @@ export const teleronReturnToTelerinReminderDialogue = {
     ]
 
 };
+
+export const teleronMission5RepairDialogue = {
+
+    speaker: 'Telerón',
+
+    portrait: './assets/ui/portraits/teleron.png',
+
+    pages: [
+
+        '¡Vaya aventura ha pasado esta pobre lámina! Déjame los tres fragmentos un momento; con algo de paciencia y mi mesa de trabajo los dejaré secos, alineados y perfectamente unidos.',
+
+        '¡Listo! Ya tienes el esquema del ojo astigmático restaurado en una sola pieza dentro de tu Inventario.',
+
+        'Llévaselo ahora a Telerín para que pueda colocarlo en el tablón de anuncios junto a los documentos anteriores. ¡Buen trabajo, Aspirante!'
+
+    ]
+
+};
+
+export const teleronMission5GoToTelerinReminderDialogue = {
+
+    speaker: 'Telerón',
+
+    portrait: './assets/ui/portraits/teleron.png',
+
+    pages: [
+
+        'El esquema del astigmatismo ya está completamente reparado y guardado en tu Inventario.',
+
+        'Llévaselo a Telerín cruzando el puente para que lo añada al tablón de anuncios de la Academia.'
+
+    ]
+
+};

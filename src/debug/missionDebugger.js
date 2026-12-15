@@ -10,6 +10,7 @@ import {
     addInventoryItem,
     removeInventoryItem,
     getInventoryItems,
+    equipInventoryItem,
     restoreEquippedItemsFromGameState
 } from '../ui/registry/modules/inventoryModuleV2.js';
 import { missionState } from '../state/missionState.js';
@@ -24,7 +25,7 @@ import {
     completeActiveMission,
     startMissionFromData
 } from '../systems/missionManager.js';
-import { mission001, mission002, mission003, mission004 } from '../systems/missions/missionData.js';
+import { mission001, mission002, mission003, mission004, mission005 } from '../systems/missions/missionData.js';
 import { getEntityTransform } from '../systems/worldLayoutSystem.js';
 import { getTelerinNPC } from '../entities/npc/telerinNPC.js';
 import { getTeleronNPC } from '../entities/npc/teleronNPC.js';
@@ -45,6 +46,7 @@ import {
 import { syncRegistryButtonVisibility } from '../ui/registry/registryUI.js';
 import { syncColorChestVisualState } from '../cinematics/colorChestPuzzle.js';
 import { syncWoodenCrateVisualState } from '../cinematics/woodenCratePuzzle.js';
+import { syncDogMission5VisibilityAndPhase } from '../entities/animals/dogMission5System.js';
 
 function resetBaseStateForPreset() {
     clearInventoryAll();
@@ -79,6 +81,12 @@ function resetBaseStateForPreset() {
     gameState.flags.openedHerbsCrate = false;
     gameState.flags.deliveredWoolToTeleron = false;
     gameState.flags.telerinBoardUnlocked = false;
+    gameState.flags.telerinSentToMontyForM5 = false;
+    gameState.flags.talkedToMontyForM5 = false;
+    gameState.flags.m05WetGrassFailed = false;
+    gameState.flags.m05PiecesRecovered = 0;
+    gameState.flags.m05DocRepaired = false;
+    gameState.flags.m05DocDeliveredToTelerin = false;
     gameState.flags.collectedMicrochips = [];
     gameState.flags.batterySystemUnlocked = false;
     gameState.flags.registryUnlocked = true;
@@ -99,6 +107,7 @@ function resetBaseStateForPreset() {
     syncRegistryButtonVisibility();
     syncColorChestVisualState();
     syncWoodenCrateVisualState();
+    syncDogMission5VisibilityAndPhase({ resetPosition: true });
 }
 
 export const MISSION_PRESETS = [
@@ -541,8 +550,160 @@ export const MISSION_PRESETS = [
             updateDiaryContent();
             saveGame();
         }
+    },
+    {
+        id: 'm5_talk_monty',
+        name: 'Misión 5 (Paso 1): Hablar con Monty',
+        description: 'Misión 4 completada con aviso de Telerín. Te sitúa frente a Monty para iniciar la Misión 5.',
+        apply() {
+            applyM1ToM4CompletedBase();
+            gameState.flags.telerinSentToMontyForM5 = true;
+            const panda = getEntityTransform('npcs', 'Panda', { x: 16, z: 14 });
+            teleportPlayer(panda.x - 2.0, 0, panda.z - 2.0);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            syncWoodenCrateVisualState();
+            syncDogMission5VisibilityAndPhase({ resetPosition: true });
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
+    },
+    {
+        id: 'm5_river_chase',
+        name: 'Misión 5 (Paso 2): Perro en Río 1 con Pistola equipada',
+        description: 'Misión 5 activa con la Pistola de Ventosas equipada junto al arroyo de Río 1.',
+        apply() {
+            applyM1ToM4CompletedBase();
+            gameState.flags.telerinSentToMontyForM5 = true;
+            gameState.flags.talkedToMontyForM5 = true;
+            gameState.flags.m05WetGrassFailed = false;
+            gameState.flags.m05PiecesRecovered = 0;
+            gameState.quests.mission_005 = 'active';
+            startMissionFromData(mission005);
+            addInventoryItem('suctionPistol');
+            equipInventoryItem('suctionPistol', { silent: true });
+            teleportPlayer(198.0, 0, 174.0);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            syncWoodenCrateVisualState();
+            syncDogMission5VisibilityAndPhase({ resetPosition: true });
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
+    },
+    {
+        id: 'm5_pieces_ready',
+        name: 'Misión 5 (Paso 3): 3/3 Fragmentos listos para Telerón',
+        description: 'Tienes los 3 fragmentos del esquema de astigmatismo. Te sitúa frente a Telerón para repararlos.',
+        apply() {
+            applyM1ToM4CompletedBase();
+            gameState.flags.telerinSentToMontyForM5 = true;
+            gameState.flags.talkedToMontyForM5 = true;
+            gameState.flags.m05WetGrassFailed = true;
+            gameState.flags.m05PiecesRecovered = 3;
+            gameState.quests.mission_005 = 'active';
+            startMissionFromData(mission005);
+            completeObjective('recoverAstigmatismPieces');
+            addInventoryItem('suctionPistol');
+            addInventoryItem('astigmatismPiece1');
+            addInventoryItem('astigmatismPiece2');
+            addInventoryItem('astigmatismPiece3');
+            const tPos = resolveTeleronPosition();
+            teleportPlayer(tPos.x + 2.2, 0, tPos.z - 2.0);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            syncWoodenCrateVisualState();
+            syncDogMission5VisibilityAndPhase({ resetPosition: true });
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
+    },
+    {
+        id: 'm5_doc_repaired',
+        name: 'Misión 5 (Paso 4): Documento reparado para Telerín',
+        description: 'Telerón ha restaurado «Esquema de ojo astigmático». Te sitúa frente a Telerín para entregarlo al tablón.',
+        apply() {
+            applyM1ToM4CompletedBase();
+            gameState.flags.telerinSentToMontyForM5 = true;
+            gameState.flags.talkedToMontyForM5 = true;
+            gameState.flags.m05WetGrassFailed = true;
+            gameState.flags.m05PiecesRecovered = 3;
+            gameState.flags.m05DocRepaired = true;
+            gameState.quests.mission_005 = 'active';
+            startMissionFromData(mission005);
+            completeObjective('recoverAstigmatismPieces');
+            completeObjective('repairDocWithTeleron');
+            addInventoryItem('suctionPistol');
+            addInventoryItem('astigmatismEyeSchemeDoc');
+            const tPos = resolveTelerinPosition();
+            teleportPlayer(tPos.x + 1.8, 0, tPos.z + 1.8);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            syncWoodenCrateVisualState();
+            syncDogMission5VisibilityAndPhase({ resetPosition: true });
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
+    },
+    {
+        id: 'm5_completed',
+        name: 'Misión 5 (Finalizada): 5 documentos en Tablón',
+        description: 'Misión 5 completada. «Esquema de ojo astigmático» archivado y colocado en el tablón de anuncios.',
+        apply() {
+            applyM1ToM4CompletedBase();
+            gameState.flags.telerinSentToMontyForM5 = true;
+            gameState.flags.talkedToMontyForM5 = true;
+            gameState.flags.m05WetGrassFailed = true;
+            gameState.flags.m05PiecesRecovered = 3;
+            gameState.flags.m05DocRepaired = true;
+            gameState.flags.m05DocDeliveredToTelerin = true;
+            gameState.quests.mission_005 = 'completed';
+            startMissionFromData(mission005);
+            completeObjective('recoverAstigmatismPieces');
+            completeObjective('repairDocWithTeleron');
+            completeObjective('deliverAstigmatismDocToTelerin');
+            completeActiveMission();
+            addInventoryItem('suctionPistol');
+            archiveItem('astigmatismEyeSchemeDoc');
+            const bPos = resolveNoticeBoardFrontTeleport();
+            teleportPlayer(bPos.x, 0, bPos.z);
+            syncMuebleDrawerTransform({ syncState: true });
+            syncColorChestVisualState();
+            syncWoodenCrateVisualState();
+            syncDogMission5VisibilityAndPhase({ resetPosition: true });
+            rebuildSpatialGrid(collidables);
+            updateDiaryContent();
+            saveGame();
+        }
     }
 ];
+
+function applyM1ToM4CompletedBase() {
+    applyM1M2AndM3CompletedBase();
+    gameState.flags.talkedToTeleronAfterTelerin = true;
+    gameState.flags.talkedToTeleronForM4 = true;
+    gameState.flags.openedHerbsCrate = true;
+    gameState.flags.teleronTreatingDocs = false;
+    gameState.flags.teleronReturnedTreatedDocs = true;
+    gameState.flags.pendingReturnDocsToTelerin = false;
+    gameState.flags.deliveredWoolToTeleron = true;
+    gameState.flags.deliveredTreatedDocsToTelerin = true;
+    gameState.flags.telerinBoardUnlocked = true;
+    gameState.quests.mission_004 = 'completed';
+    archiveItem('visualHygieneDoc');
+    archiveItem('timeControlDoc');
+    archiveItem('humanEyeSchemeDoc');
+    archiveItem('hyperopiaEyeSchemeDoc');
+    removeInventoryItem('visualHygieneDoc');
+    removeInventoryItem('timeControlDoc');
+    removeInventoryItem('humanEyeSchemeDoc');
+    removeInventoryItem('hyperopiaEyeSchemeDoc');
+    addInventoryItem('shearingShears');
+}
 
 function applyM1M2AndM3CompletedBase() {
     applyM1AndM2CompletedBase();

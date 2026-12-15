@@ -139,6 +139,7 @@ export function renderEquipmentDebuggerTab(container) {
                     <button class="devItemBtn" data-item="notebook">📓 Cuaderno</button>
                     <button class="devItemBtn" data-item="wrench">🔧 Llave Inglesa</button>
                     <button class="devItemBtn" data-item="card">🪪 Carnet Oficial</button>
+                    <button class="devItemBtn" data-item="suctionPistol">🔫 Pistola Ventosa</button>
                 </div>
 
                 <!-- BIBLIOTECA ÚNICA 3D (Three.js + .GLB) -->
@@ -850,8 +851,15 @@ function equipCurrentSelectedItem() {
             inGameMesh = createProceduralItem('flashlight');
         }
     } else {
-        previewMesh = createProceduralItem(currentSelectedItemId);
-        inGameMesh = createProceduralItem(currentSelectedItemId);
+        try {
+            previewMesh = createProceduralItem(currentSelectedItemId);
+            inGameMesh = createProceduralItem(currentSelectedItemId);
+        } catch (err) {
+            console.error('[EquipmentDebugger] Error creando objeto del sistema:', currentSelectedItemId, err);
+            showDevToast(`⚠️ Error creando "${currentSelectedItemId}": ${err?.message || err}`);
+            previewMesh = createProceduralItem('flashlight');
+            inGameMesh = createProceduralItem('flashlight');
+        }
     }
 
     if (!previewMesh) return;

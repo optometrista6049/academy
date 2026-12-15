@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <ellipse cx="242" cy="434" rx="120" ry="20" fill="#1e293b" opacity="0.2" />
+  <!-- Trozo 1/3: parte superior rasgada -->
+  <path d="M98 70 H352 L398 118 V224 L360 250 L318 228 L272 268 L224 236 L170 278 L128 248 L98 266 Z" fill="#fef3c7" stroke="#1f140e" stroke-width="14" stroke-linejoin="round" />
+  <path d="M352 70 V106 C352 113 358 118 365 118 H398 Z" fill="#f59e0b" stroke="#1f140e" stroke-width="10" stroke-linejoin="round" />
+  <rect x="132" y="102" width="176" height="18" rx="6" fill="#1e3a8a" />
+  <!-- Mini ojo óptico superior -->
+  <circle cx="194" cy="176" r="32" fill="#fed7aa" stroke="#9a3412" stroke-width="10" />
+  <path d="M116 170 H194" stroke="#2563eb" stroke-width="8" stroke-linecap="round" />
+  <path d="M116 184 H194" stroke="#15803d" stroke-width="8" stroke-linecap="round" />
+  <!-- Etiqueta 1/3 -->
+  <rect x="272" y="146" width="96" height="50" rx="12" fill="#2563eb" stroke="#1f140e" stroke-width="9" />
+  <text x="320" y="182" font-family="system-ui, sans-serif" font-size="30" font-weight="900" fill="#ffffff" text-anchor="middle">1 / 3</text>
+</svg>

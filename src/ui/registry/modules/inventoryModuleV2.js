@@ -209,6 +209,48 @@ export function restoreInventoryFromGameState(){
         }
     }
 
+    if (
+        gameState.flags?.talkedToMontyForM5 ||
+        gameState.quests?.mission_005 === 'active' ||
+        gameState.quests?.mission_005 === 'completed'
+    ) {
+        const pistolItem = registryCatalog['suctionPistol'];
+        if (pistolItem && !inventoryObjects.some(it => it.id === pistolItem.id)) {
+            inventoryObjects.push(pistolItem);
+        }
+    }
+
+    const m5Delivered = Boolean(
+        gameState.flags?.m05DocDeliveredToTelerin ||
+        gameState.quests?.mission_005 === 'completed'
+    );
+    const m5Repaired = Boolean(gameState.flags?.m05DocRepaired);
+
+    if (m5Repaired || m5Delivered) {
+        ['astigmatismPiece1', 'astigmatismPiece2', 'astigmatismPiece3'].forEach((pid) => {
+            const idx = inventoryObjects.findIndex((it) => it.id === pid);
+            if (idx !== -1) inventoryObjects.splice(idx, 1);
+        });
+        if (m5Delivered) {
+            const idx = inventoryObjects.findIndex((it) => it.id === 'astigmatismEyeSchemeDoc');
+            if (idx !== -1) inventoryObjects.splice(idx, 1);
+        } else {
+            const repairedDoc = registryCatalog['astigmatismEyeSchemeDoc'];
+            if (repairedDoc && !inventoryObjects.some((it) => it.id === repairedDoc.id)) {
+                inventoryObjects.push(repairedDoc);
+            }
+        }
+    } else if (gameState.flags?.talkedToMontyForM5 || gameState.quests?.mission_005 === 'active') {
+        const piecesCount = Math.min(3, Math.max(0, Number(gameState.flags?.m05PiecesRecovered || 0)));
+        const pieceIds = ['astigmatismPiece1', 'astigmatismPiece2', 'astigmatismPiece3'];
+        for (let i = 0; i < piecesCount; i++) {
+            const pieceItem = registryCatalog[pieceIds[i]];
+            if (pieceItem && !inventoryObjects.some((it) => it.id === pieceItem.id)) {
+                inventoryObjects.push(pieceItem);
+            }
+        }
+    }
+
     ensureInventoryStructures();
     gameState.inventory = inventoryObjects.map(item => item.id);
 

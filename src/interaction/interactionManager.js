@@ -172,7 +172,11 @@ import {
     telerinGoToTeleronReminderDialogue,
     telerinMission4PendingArchiveDialogue,
     telerinMission4DeliveredConfirmDialogue,
-    telerinMission4ReadyToPinDialogue
+    telerinMission4ReadyToPinDialogue,
+    telerinMission5GoToMontyReminderDialogue,
+    telerinMission5PendingArchiveDialogue,
+    telerinMission5DeliveredConfirmDialogue,
+    telerinMission5ReadyToPinDialogue
 } from '../dialogue/dialogues/telerinMission3.js';
 
 import {
@@ -180,8 +184,18 @@ import {
     teleronMission4WaitingCrateDialogue,
     teleronMission4WaitingWoolDialogue,
     teleronMission4CompleteDialogue,
-    teleronReturnToTelerinReminderDialogue
+    teleronReturnToTelerinReminderDialogue,
+    teleronMission5RepairDialogue,
+    teleronMission5GoToTelerinReminderDialogue
 } from '../dialogue/dialogues/teleronMission4.js';
+
+import {
+    buildMontyMission5IntroDialogue,
+    buildMontyMission5WaitingDialogue,
+    montyMission5AfterRepairWaitingDialogue
+} from '../dialogue/dialogues/montyMission5.js';
+
+import { isMobileDevice } from '../utils/deviceDetection.js';
 
 import { getNextNeutralDialogue }
 from '../dialogue/neutralDialogues.js';
@@ -217,7 +231,7 @@ import {
 import { updateDiaryContent }
 from '../ui/registry/modules/diaryModule.js';
 
-import { mission001, mission002, mission003, mission004 }
+import { mission001, mission002, mission003, mission004, mission005 }
 from '../systems/missions/missionData.js';
 
 import {
@@ -767,6 +781,67 @@ export function tryInteraction(){
 
                     startDialogue(montyMission2WaitingDialogue);
 
+                } else if (
+                    gameState.flags?.deliveredTreatedDocsToTelerin &&
+                    !gameState.flags?.talkedToMontyForM5 &&
+                    gameState.quests?.mission_005 !== 'active' &&
+                    gameState.quests?.mission_005 !== 'completed'
+                ) {
+                    let pistolGranted = false;
+                    const grantPistolAndStartM5 = () => {
+                        if (pistolGranted) return;
+                        pistolGranted = true;
+                        gameState.flags.talkedToMontyForM5 = true;
+                        gameState.flags.telerinSentToMontyForM5 = true;
+                        if (gameState.quests?.mission_005 !== 'completed') {
+                            gameState.quests.mission_005 = 'active';
+                            startMissionFromData(mission005);
+                        }
+                        const addedPistol = addInventoryItem('suctionPistol');
+                        updateDiaryContent();
+                        saveGame();
+                        if (addedPistol) {
+                            showItemObtainedBanner({
+                                title: '¡Herramienta Recibida!',
+                                itemName: 'Pistola de Ventosas',
+                                subtitle: 'Equípala desde el Inventario junto al arroyo',
+                                thumbnail: 'assets/registry/inventory/suctionPistol.svg'
+                            });
+                        }
+                    };
+
+                    const introM5 = buildMontyMission5IntroDialogue(isMobileDevice());
+                    startDialogue({
+                        ...introM5,
+                        onPageChange(pageIndex) {
+                            if (pageIndex >= 2) {
+                                grantPistolAndStartM5();
+                            }
+                        },
+                        onComplete() {
+                            grantPistolAndStartM5();
+                            updateDiaryContent();
+                            saveGame();
+                        }
+                    });
+
+                } else if (
+                    gameState.quests?.mission_005 === 'active' &&
+                    !gameState.flags?.m05DocDeliveredToTelerin
+                ) {
+                    if (gameState.flags?.m05DocRepaired || hasInventoryItem('astigmatismEyeSchemeDoc')) {
+                        startDialogue(montyMission5AfterRepairWaitingDialogue);
+                    } else {
+                        const invPiecesCount = ['astigmatismPiece1', 'astigmatismPiece2', 'astigmatismPiece3']
+                            .filter((id) => hasInventoryItem(id)).length;
+                        const piecesCount = Math.max(invPiecesCount, Number(gameState.flags?.m05PiecesRecovered || 0));
+                        startDialogue(buildMontyMission5WaitingDialogue({
+                            isMobile: isMobileDevice(),
+                            piecesCount,
+                            allPiecesCollected: piecesCount >= 3
+                        }));
+                    }
+
                 } else {
 
                     const next = getNextNeutralDialogue('panda');
@@ -984,6 +1059,7 @@ export function tryInteraction(){
                     gameState.flags.deliveredTreatedDocsToTelerin = true;
                     gameState.flags.pendingReturnDocsToTelerin = false;
                     gameState.flags.telerinBoardUnlocked = true;
+                    gameState.flags.telerinSentToMontyForM5 = true;
                     gameState.quests.mission_004 = 'completed';
 
                     if (missionState.activeMissionId === 'mission004' && missionState.objectives) {
@@ -1044,6 +1120,75 @@ export function tryInteraction(){
                         ]
                     });
                 }
+            } else if (
+                (gameState.flags?.m05DocRepaired || hasInventoryItem('astigmatismEyeSchemeDoc')) &&
+                !gameState.flags?.m05DocDeliveredToTelerin &&
+                gameState.quests?.mission_005 === 'active'
+            ) {
+                const completeTelerinM5Handover = () => {
+                    removeInventoryItem('astigmatismEyeSchemeDoc');
+                    gameState.flags.m05DocDeliveredToTelerin = true;
+                    gameState.flags.telerinBoardUnlocked = true;
+                    gameState.quests.mission_005 = 'completed';
+                    completeObjective('recoverAstigmatismPieces');
+                    completeObjective('repairDocWithTeleron');
+                    completeObjective('deliverAstigmatismDocToTelerin');
+                    completeActiveMission();
+                    updateDiaryContent();
+                    saveMissionCheckpoint('mission_005_complete', {
+                        name: 'Misión 5: El Documento Travieso',
+                        safeLocation: {
+                            x: runtimeState.player ? runtimeState.player.position.x : gameState.player.x,
+                            y: runtimeState.player ? runtimeState.player.position.y : gameState.player.y,
+                            z: runtimeState.player ? runtimeState.player.position.z : gameState.player.z
+                        }
+                    });
+                    saveGame();
+                };
+
+                const isM5Archived = hasArchivedItem('astigmatismEyeSchemeDoc');
+                if (isM5Archived) {
+                    completeTelerinM5Handover();
+                    startDialogue({
+                        ...telerinMission5ReadyToPinDialogue,
+                        onComplete() {
+                            updateDiaryContent();
+                            saveGame();
+                        }
+                    });
+                } else {
+                    startDialogue({
+                        ...telerinMission5PendingArchiveDialogue,
+                        choices: [
+                            {
+                                label: 'Archivar primero',
+                                variant: 'secondary',
+                                onSelect() {}
+                            },
+                            {
+                                label: 'Entregar el documento',
+                                variant: 'primary',
+                                onSelect() {
+                                    completeTelerinM5Handover();
+                                    startDialogue({
+                                        ...telerinMission5DeliveredConfirmDialogue,
+                                        onComplete() {
+                                            updateDiaryContent();
+                                            saveGame();
+                                        }
+                                    });
+                                }
+                            }
+                        ]
+                    });
+                }
+            } else if (
+                (gameState.flags?.deliveredTreatedDocsToTelerin || gameState.flags?.telerinSentToMontyForM5) &&
+                !gameState.flags?.talkedToMontyForM5 &&
+                gameState.quests?.mission_005 !== 'active' &&
+                gameState.quests?.mission_005 !== 'completed'
+            ) {
+                startDialogue(telerinMission5GoToMontyReminderDialogue);
             } else {
                 const next = getNextNeutralDialogue('telerin');
                 if (next) {
@@ -1160,6 +1305,46 @@ export function tryInteraction(){
                 !gameState.flags?.deliveredTreatedDocsToTelerin
             ) {
                 startDialogue(teleronReturnToTelerinReminderDialogue);
+            } else if (
+                gameState.quests?.mission_005 === 'active' &&
+                !gameState.flags?.m05DocRepaired &&
+                hasInventoryItem('astigmatismPiece1') &&
+                hasInventoryItem('astigmatismPiece2') &&
+                hasInventoryItem('astigmatismPiece3')
+            ) {
+                removeInventoryItem('astigmatismPiece1');
+                removeInventoryItem('astigmatismPiece2');
+                removeInventoryItem('astigmatismPiece3');
+                gameState.flags.m05PiecesRecovered = 3;
+                gameState.flags.m05DocRepaired = true;
+
+                addInventoryItem('astigmatismEyeSchemeDoc');
+                completeObjective('recoverAstigmatismPieces');
+                completeObjective('repairDocWithTeleron');
+                triggerRegistryIntakeEffect();
+                updateDiaryContent();
+                saveGame();
+
+                showItemObtainedBanner({
+                    title: '¡Documento Restaurado!',
+                    itemName: 'Esquema de ojo astigmático',
+                    subtitle: 'Añadido a tu Inventario · Llévaselo a Telerín',
+                    thumbnail: 'assets/docs/m05_astigmatismo.jpg'
+                });
+
+                startDialogue({
+                    ...teleronMission5RepairDialogue,
+                    onComplete() {
+                        updateDiaryContent();
+                        saveGame();
+                    }
+                });
+            } else if (
+                gameState.quests?.mission_005 === 'active' &&
+                gameState.flags?.m05DocRepaired &&
+                !gameState.flags?.m05DocDeliveredToTelerin
+            ) {
+                startDialogue(teleronMission5GoToTelerinReminderDialogue);
             } else {
                 const fulfilledTelerinErrand = Boolean(
                     gameState.flags?.telerinSentToTeleron &&

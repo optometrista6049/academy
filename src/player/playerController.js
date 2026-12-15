@@ -13,6 +13,9 @@ from './playerAnimation.js';
 import { updateSunLighting }
 from '../core/lighting.js';
 
+import { updateSuctionPistolSystem }
+from '../systems/suctionPistolSystem.js';
+
 export function updatePlayer(delta){
 
     // esperar a que exista jugador
@@ -23,6 +26,9 @@ export function updatePlayer(delta){
 
     // animaciones
     updatePlayerAnimation(moving, delta);
+
+    // sistema de pistola de ventosas (Misión 5) antes de cámara
+    updateSuctionPistolSystem(delta);
 
     // cámara
     updateCamera(delta);

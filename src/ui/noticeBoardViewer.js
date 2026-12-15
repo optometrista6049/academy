@@ -13,13 +13,23 @@ import {
 } from '../systems/pdfDocumentStore.js';
 import { resolveVersionedAssetUrl } from '../systems/repoAssetResolver.js';
 import { lockInput, unlockInput } from '../systems/inputLockSystem.js';
+import { gameState } from '../state/gameState.js';
 
 export const NOTICE_BOARD_DOC_IDS = [
     'visualHygieneDoc',
     'timeControlDoc',
     'humanEyeSchemeDoc',
-    'hyperopiaEyeSchemeDoc'
+    'hyperopiaEyeSchemeDoc',
+    'astigmatismEyeSchemeDoc'
 ];
+
+function getUnlockedNoticeBoardDocIds() {
+    const unlockedM5 = Boolean(
+        gameState.flags?.m05DocDeliveredToTelerin ||
+        gameState.quests?.mission_005 === 'completed'
+    );
+    return NOTICE_BOARD_DOC_IDS.filter((id) => id !== 'astigmatismEyeSchemeDoc' || unlockedM5);
+}
 
 let boardOverlay = null;
 let boardGrid = null;
@@ -107,7 +117,7 @@ function renderNoticeBoardCards() {
     if (!boardGrid) return;
     boardGrid.innerHTML = '';
 
-    NOTICE_BOARD_DOC_IDS.forEach((docId, idx) => {
+    getUnlockedNoticeBoardDocIds().forEach((docId, idx) => {
         const doc = registryCatalog[docId];
         if (!doc) return;
 

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <linearGradient id="pistolBody" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#1e40af" />
+    </linearGradient>
+    <linearGradient id="tankCyan" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67e8f9" />
+      <stop offset="100%" stop-color="#06b6d4" />
+    </linearGradient>
+  </defs>
+
+  <ellipse cx="256" cy="436" rx="152" ry="22" fill="#0f172a" opacity="0.22" />
+
+  <!-- Depósito superior cian translúcido -->
+  <rect x="172" y="106" width="112" height="66" rx="22" fill="url(#tankCyan)" stroke="#0f172a" stroke-width="12" />
+  <rect x="206" y="88" width="44" height="22" rx="8" fill="#e11d48" stroke="#0f172a" stroke-width="10" />
+  <path d="M192 126 H264" stroke="#ecfeff" stroke-width="8" stroke-linecap="round" opacity="0.7" />
+
+  <!-- Empuñadura y guardamonte -->
+  <path d="M148 258 L112 384 C108 398 118 412 134 412 H178 C190 412 198 402 202 388 L228 268 Z" fill="#0f172a" stroke="#0f172a" stroke-width="12" stroke-linejoin="round" />
+  <path d="M122 394 L190 394" stroke="#f8fafc" stroke-width="14" stroke-linecap="round" />
+  <path d="M222 272 C222 316 266 320 278 272" fill="none" stroke="#0f172a" stroke-width="14" stroke-linecap="round" />
+  <path d="M238 266 L246 292" stroke="#e11d48" stroke-width="12" stroke-linecap="round" />
+
+  <!-- Cuerpo principal azul cobalto -->
+  <path d="M98 182 C98 164 114 152 136 152 H346 C364 152 376 164 376 182 V246 C376 264 364 276 346 276 H136 C114 276 98 264 98 246 Z" fill="url(#pistolBody)" stroke="#0f172a" stroke-width="14" stroke-linejoin="round" />
+
+  <!-- Detalles laterales blancos árticos y tapón trasero coral -->
+  <rect x="80" y="176" width="28" height="76" rx="12" fill="#e11d48" stroke="#0f172a" stroke-width="12" />
+  <rect x="148" y="174" width="164" height="58" rx="18" fill="#f8fafc" stroke="#0f172a" stroke-width="10" />
+  <circle cx="192" cy="203" r="14" fill="#0f172a" />
+  <circle cx="272" cy="203" r="10" fill="#e11d48" />
+
+  <!-- Bombín inferior -->
+  <rect x="278" y="276" width="76" height="30" rx="12" fill="#0f172a" stroke="#0f172a" stroke-width="10" />
+
+  <!-- Boquilla blanca y anillo rojo -->
+  <path d="M376 178 L412 190 V238 L376 250 Z" fill="#f8fafc" stroke="#0f172a" stroke-width="12" stroke-linejoin="round" />
+  <rect x="406" y="190" width="16" height="48" rx="6" fill="#e11d48" stroke="#0f172a" stroke-width="8" />
+
+  <!-- Dardo con ventosa -->
+  <line x1="422" y1="214" x2="454" y2="214" stroke="#f8fafc" stroke-width="14" stroke-linecap="round" />
+  <path d="M454 176 C474 176 482 194 482 214 C482 234 474 252 454 252 C446 252 444 236 444 214 C444 192 446 176 454 176 Z" fill="#dc2626" stroke="#0f172a" stroke-width="12" stroke-linejoin="round" />
+</svg>

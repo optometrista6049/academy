@@ -12,6 +12,7 @@ import { syncMicrochipsFromGameState } from './microchipHuntSystem.js';
 import { syncRegistryButtonVisibility } from '../ui/registry/registryUI.js';
 import { syncColorChestVisualState } from '../cinematics/colorChestPuzzle.js';
 import { syncWoodenCrateVisualState } from '../cinematics/woodenCratePuzzle.js';
+import { syncDogMission5VisibilityAndPhase } from '../entities/animals/dogMission5System.js';
 
 function syncLiveSceneAfterLoad() {
     try {
@@ -46,6 +47,11 @@ function syncLiveSceneAfterLoad() {
         syncWoodenCrateVisualState();
     } catch (err) {
         console.warn('Error sincronizando caja de madera tras cargar partida:', err);
+    }
+    try {
+        syncDogMission5VisibilityAndPhase({ resetPosition: true });
+    } catch (err) {
+        console.warn('Error sincronizando perro de Misión 5 tras cargar partida:', err);
     }
 }
 
@@ -151,8 +157,34 @@ function restoreMissionStateFromSave(save) {
         flags.deliveredTreatedDocsToTelerin ||
         flags.telerinBoardUnlocked
     );
+    const m5PiecesCount = Number(flags.m05PiecesRecovered || 0);
+    const m5Completed = Boolean(
+        quests.mission_005 === 'completed' ||
+        flags.m05DocDeliveredToTelerin
+    );
 
-    if (m4Completed) {
+    if (m5Completed) {
+        missionState.activeMissionId = 'mission005';
+        missionState.activeMissionStatus = 'completed';
+        missionState.objectives = {
+            recoverAstigmatismPieces: true,
+            repairDocWithTeleron: true,
+            deliverAstigmatismDocToTelerin: true
+        };
+    } else if (
+        quests.mission_005 === 'active' ||
+        flags.talkedToMontyForM5 ||
+        flags.m05DocRepaired ||
+        m5PiecesCount > 0
+    ) {
+        missionState.activeMissionId = 'mission005';
+        missionState.activeMissionStatus = 'active';
+        missionState.objectives = {
+            recoverAstigmatismPieces: Boolean(flags.m05DocRepaired || m5PiecesCount >= 3),
+            repairDocWithTeleron: Boolean(flags.m05DocRepaired),
+            deliverAstigmatismDocToTelerin: Boolean(flags.m05DocDeliveredToTelerin)
+        };
+    } else if (m4Completed) {
         missionState.activeMissionId = 'mission004';
         missionState.activeMissionStatus = 'completed';
         missionState.objectives = {
@@ -364,7 +396,10 @@ const MISSION_TITLES = {
     mission_003_complete: 'Misión 3: El Baúl de Telerín',
     mission_004: 'Misión 4: Lana para los Pinceles',
     mission004: 'Misión 4: Lana para los Pinceles',
-    mission_004_complete: 'Misión 4: Lana para los Pinceles'
+    mission_004_complete: 'Misión 4: Lana para los Pinceles',
+    mission_005: 'Misión 5: El Documento Travieso',
+    mission005: 'Misión 5: El Documento Travieso',
+    mission_005_complete: 'Misión 5: El Documento Travieso'
 };
 
 export function resolveMissionTitle(missionId) {
@@ -416,6 +451,13 @@ export function getLatestCompletedMission(sourceQuests = {}, sourceFlags = {}) {
     if (sourceFlags && (sourceFlags.deliveredTreatedDocsToTelerin || sourceFlags.telerinBoardUnlocked)) {
         if (!completedList.some(m => m.id === 'mission_004' || m.id === 'mission004')) {
             completedList.push({ id: 'mission_004', order: 4 });
+        }
+    }
+
+    // Compatibilidad retroactiva con Misión 5 (Documento de astigmatismo en el tablón)
+    if (sourceFlags && sourceFlags.m05DocDeliveredToTelerin) {
+        if (!completedList.some(m => m.id === 'mission_005' || m.id === 'mission005')) {
+            completedList.push({ id: 'mission_005', order: 5 });
         }
     }
 

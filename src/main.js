@@ -276,6 +276,14 @@ import {
 }
 from './entities/animals/sheepFlockSystem.js';
 
+import {
+
+    loadDogMission5NPC,
+    updateDogMission5System
+
+}
+from './entities/animals/dogMission5System.js';
+
 // ======================================================
 // MOBILE
 // ======================================================
@@ -306,6 +314,10 @@ import {
     createHerbActionUI,
     updateHerbActionUI
 } from './systems/herbActionUI.js';
+
+import {
+    initSuctionPistolSystem
+} from './systems/suctionPistolSystem.js';
 
 import './systems/resizeSystem.js';
 
@@ -394,6 +406,8 @@ async function startGame(){
 
     initMicrochipHuntSystem();
 
+    initSuctionPistolSystem();
+
     generateClouds();
 
     createForest();
@@ -423,6 +437,7 @@ async function startGame(){
     const teleronPromise = loadTeleronNPC();
     const mueblePromise = loadMuebleObject();
     const sheepPromise = loadSheepFlock();
+    const dogPromise = loadDogMission5NPC();
 
     animate({
         scene,
@@ -442,6 +457,7 @@ async function startGame(){
             updateTelerinNPC,
             updateTeleronNPC,
             updateSheepFlock,
+            updateDogMission5System,
             updateMicrochipHuntSystem,
             updateHerbActionUI,
             ...(DEV_CONFIG.enabled ? [updateworldEditor] : []),
@@ -458,7 +474,8 @@ async function startGame(){
             telerinPromise,
             teleronPromise,
             mueblePromise,
-            sheepPromise
+            sheepPromise,
+            dogPromise
         ]),
         new Promise((resolve) => setTimeout(resolve, 7000))
     ]);

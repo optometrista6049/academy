@@ -26,5 +26,12 @@
     "title": "Esquema de ojo hipermétrope",
     "catalogId": "hyperopiaEyeSchemeDoc",
     "updatedAt": 1797151136321
+  },
+  "m05_astigmatismo.jpg": {
+    "missionId": "mission005",
+    "missionLabel": "Misión 5: El Documento Travieso",
+    "title": "Esquema de ojo astigmático",
+    "catalogId": "astigmatismEyeSchemeDoc",
+    "updatedAt": 1797350000000
   }
 }

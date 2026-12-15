@@ -34,6 +34,13 @@ export const playerEquipment = {
     }
 };
 
+export const SUCTION_PISTOL_EQUIP_TRANSFORM = {
+    socket: 'rightHand',
+    position: { x: -0.09, y: 0.4, z: 0.08 },
+    rotation: { x: -45, y: 0, z: 180 },
+    scale: 1
+};
+
 /**
  * Busca de forma flexible y robusta un hueso en la jerarquía del modelo GLTF.
  */
@@ -401,6 +408,286 @@ export function createProceduralItem(type) {
             const borderMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.2 });
             const border = new THREE.Mesh(borderGeo, borderMat);
             root.add(border);
+            break;
+        }
+
+        case 'suctionPistol': {
+            // Pistola de juguete tipo lanzadora de agua con piezas voluminosas, colores vivos y ventosa frontal
+            // Helper compatible con Three.js r128 (CapsuleGeometry no existe en r128)
+            const createR128CapsuleGeometry = (radius = 0.04, length = 0.12, capSegs = 8, radialSegs = 16) => {
+                const half = Math.max(0.001, length * 0.5);
+                const cSeg = Math.max(3, capSegs);
+                const pts = [];
+                for (let i = 0; i <= cSeg; i++) {
+                    const a = -Math.PI / 2 + (Math.PI / 2) * (i / cSeg);
+                    pts.push(new THREE.Vector2(Math.max(0.0005, Math.cos(a) * radius), -half + Math.sin(a) * radius));
+                }
+                for (let i = 0; i <= cSeg; i++) {
+                    const a = (Math.PI / 2) * (i / cSeg);
+                    pts.push(new THREE.Vector2(Math.max(0.0005, Math.cos(a) * radius), half + Math.sin(a) * radius));
+                }
+                return new THREE.LatheGeometry(pts, Math.max(8, radialSegs));
+            };
+
+            const bodyMat = new THREE.MeshStandardMaterial({
+                color: 0x1d4ed8, // Azul cobalto intenso (complementario del dorado)
+                roughness: 0.24,
+                metalness: 0.08
+            });
+            const blueMat = new THREE.MeshStandardMaterial({
+                color: 0x0f172a, // Grafito oscuro para empuñadura y bomba (máximo contraste en mano dorada)
+                roughness: 0.38,
+                metalness: 0.10
+            });
+            const yellowMat = new THREE.MeshStandardMaterial({
+                color: 0xf8fafc, // Blanco ártico para paneles, boquilla y ribetes
+                roughness: 0.20,
+                metalness: 0.05
+            });
+            const greenMat = new THREE.MeshStandardMaterial({
+                color: 0xe11d48, // Rojo coral / fucsia vivo para remates y gatillo
+                roughness: 0.26,
+                metalness: 0.06
+            });
+            const tankMat = new THREE.MeshStandardMaterial({
+                color: 0xbae6fd,
+                transparent: true,
+                opacity: 0.52,
+                roughness: 0.08,
+                metalness: 0.08
+            });
+            const waterCoreMat = new THREE.MeshStandardMaterial({
+                color: 0x06b6d4,
+                emissive: 0x0891b2,
+                emissiveIntensity: 0.45,
+                roughness: 0.12,
+                metalness: 0.05
+            });
+            const suctionMat = new THREE.MeshStandardMaterial({
+                color: 0xdc2626,
+                roughness: 0.40,
+                metalness: 0.02
+            });
+            const stemMat = new THREE.MeshStandardMaterial({
+                color: 0xf8fafc,
+                roughness: 0.35,
+                metalness: 0.05
+            });
+
+            // 1. Empuñadura ergonómica inclinada + pomo redondeado inferior
+            const grip = new THREE.Mesh(
+                createR128CapsuleGeometry(0.036, 0.11, 8, 16),
+                blueMat
+            );
+            grip.position.set(0, -0.025, -0.045);
+            grip.rotation.x = 0.24;
+            root.add(grip);
+
+            const gripPommel = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.042, 0.044, 0.026, 16),
+                yellowMat
+            );
+            gripPommel.position.set(0, -0.10, -0.062);
+            gripPommel.rotation.x = 0.24;
+            root.add(gripPommel);
+
+            // Guardamonte voluminoso y gatillo coral vivo
+            const triggerGuard = new THREE.Mesh(
+                new THREE.TorusGeometry(0.040, 0.011, 10, 20, Math.PI * 1.15),
+                blueMat
+            );
+            triggerGuard.position.set(0, 0.022, 0.032);
+            triggerGuard.rotation.y = Math.PI / 2;
+            triggerGuard.rotation.z = Math.PI * 0.92;
+            root.add(triggerGuard);
+
+            const trigger = new THREE.Mesh(
+                createR128CapsuleGeometry(0.010, 0.032, 6, 10),
+                greenMat
+            );
+            trigger.position.set(0, 0.024, 0.034);
+            trigger.rotation.x = -0.35;
+            root.add(trigger);
+
+            // 2. Cuerpo central grueso (carcasa azul cobalto) + paneles blancos de alto contraste
+            const mainBody = new THREE.Mesh(
+                createR128CapsuleGeometry(0.058, 0.16, 10, 18),
+                bodyMat
+            );
+            mainBody.rotation.x = Math.PI / 2;
+            mainBody.scale.set(0.92, 1.0, 1.12);
+            mainBody.position.set(0, 0.095, 0.035);
+            root.add(mainBody);
+
+            // Tapa trasera redondeada coral vivo
+            const rearCap = new THREE.Mesh(
+                new THREE.SphereGeometry(0.052, 16, 14),
+                greenMat
+            );
+            rearCap.scale.set(0.95, 1.05, 0.72);
+            rearCap.position.set(0, 0.095, -0.068);
+            root.add(rearCap);
+
+            // Placas laterales blancas voluminosas con diales oscuros
+            [-0.052, 0.052].forEach((sideX) => {
+                const sidePod = new THREE.Mesh(
+                    createR128CapsuleGeometry(0.024, 0.10, 8, 12),
+                    yellowMat
+                );
+                sidePod.rotation.x = Math.PI / 2;
+                sidePod.position.set(sideX, 0.095, 0.03);
+                root.add(sidePod);
+
+                const sideDial = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.022, 0.022, 0.018, 14),
+                    blueMat
+                );
+                sideDial.rotation.z = Math.PI / 2;
+                sideDial.position.set(sideX + (sideX > 0 ? 0.008 : -0.008), 0.105, -0.015);
+                root.add(sideDial);
+            });
+
+            // 3. Depósito superior abombado de agua translúcido con núcleo cian brillante
+            const tankNeck = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.024, 0.030, 0.042, 14),
+                yellowMat
+            );
+            tankNeck.position.set(0, 0.155, 0.015);
+            root.add(tankNeck);
+
+            const tankShell = new THREE.Mesh(
+                createR128CapsuleGeometry(0.050, 0.11, 10, 18),
+                tankMat
+            );
+            tankShell.rotation.x = Math.PI / 2;
+            tankShell.position.set(0, 0.212, 0.005);
+            root.add(tankShell);
+
+            const waterCore = new THREE.Mesh(
+                createR128CapsuleGeometry(0.039, 0.088, 8, 14),
+                waterCoreMat
+            );
+            waterCore.rotation.x = Math.PI / 2;
+            waterCore.position.set(0, 0.205, 0.005);
+            root.add(waterCore);
+
+            // Tapón superior coral del depósito + collar blanco
+            const tankCapBase = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.024, 0.026, 0.016, 14),
+                yellowMat
+            );
+            tankCapBase.position.set(0, 0.262, -0.015);
+            root.add(tankCapBase);
+
+            const tankCapTop = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.028, 0.024, 0.022, 12),
+                greenMat
+            );
+            tankCapTop.position.set(0, 0.278, -0.015);
+            root.add(tankCapTop);
+
+            // 4. Cañón frontal ancho + bomba inferior deslizante (pump-action)
+            const barrel = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.036, 0.042, 0.15, 18),
+                bodyMat
+            );
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.098, 0.175);
+            root.add(barrel);
+
+            // Collar refuerzo blanco a mitad del cañón
+            const barrelBand = new THREE.Mesh(
+                new THREE.TorusGeometry(0.040, 0.009, 10, 20),
+                yellowMat
+            );
+            barrelBand.position.set(0, 0.098, 0.145);
+            root.add(barrelBand);
+
+            // Bomba de aire inferior oscura con anillos de agarre blancos
+            const pumpRod = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.012, 0.012, 0.14, 12),
+                stemMat
+            );
+            pumpRod.rotation.x = Math.PI / 2;
+            pumpRod.position.set(0, 0.038, 0.145);
+            root.add(pumpRod);
+
+            const pumpHandle = new THREE.Mesh(
+                createR128CapsuleGeometry(0.028, 0.075, 8, 16),
+                blueMat
+            );
+            pumpHandle.rotation.x = Math.PI / 2;
+            pumpHandle.position.set(0, 0.036, 0.175);
+            root.add(pumpHandle);
+
+            [-0.024, 0, 0.024].forEach((pz) => {
+                const pumpRib = new THREE.Mesh(
+                    new THREE.TorusGeometry(0.028, 0.006, 8, 18),
+                    yellowMat
+                );
+                pumpRib.position.set(0, 0.036, 0.175 + pz);
+                root.add(pumpRib);
+            });
+
+            // Boquilla acampanada blanca + aro coral en la punta
+            const nozzleCone = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.048, 0.036, 0.038, 20),
+                yellowMat
+            );
+            nozzleCone.rotation.x = Math.PI / 2;
+            nozzleCone.position.set(0, 0.098, 0.258);
+            root.add(nozzleCone);
+
+            const nozzleRing = new THREE.Mesh(
+                new THREE.TorusGeometry(0.048, 0.009, 10, 22),
+                greenMat
+            );
+            nozzleRing.position.set(0, 0.098, 0.274);
+            root.add(nozzleRing);
+
+            // Punto de anclaje de boca para disparos/hilo de ventosa
+            const muzzleAnchor = new THREE.Group();
+            muzzleAnchor.name = 'muzzleAnchor';
+            muzzleAnchor.position.set(0, 0.098, 0.278);
+            root.add(muzzleAnchor);
+
+            // 5. Ventosa cargada en la punta (se puede ocultar al disparar)
+            const suctionDart = new THREE.Group();
+            suctionDart.name = 'suctionDart';
+            suctionDart.position.set(0, 0.098, 0.278);
+
+            const dartStem = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.011, 0.011, 0.042, 12),
+                stemMat
+            );
+            dartStem.rotation.x = Math.PI / 2;
+            dartStem.position.set(0, 0, 0.018);
+            suctionDart.add(dartStem);
+
+            const dartCup = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.056, 0.018, 0.036, 22, 1, true),
+                suctionMat
+            );
+            dartCup.material.side = THREE.DoubleSide;
+            dartCup.rotation.x = Math.PI / 2;
+            dartCup.position.set(0, 0, 0.050);
+            suctionDart.add(dartCup);
+
+            const dartRim = new THREE.Mesh(
+                new THREE.TorusGeometry(0.056, 0.0085, 10, 24),
+                suctionMat
+            );
+            dartRim.position.set(0, 0, 0.067);
+            suctionDart.add(dartRim);
+
+            const dartCenterPlug = new THREE.Mesh(
+                new THREE.SphereGeometry(0.019, 12, 10),
+                suctionMat
+            );
+            dartCenterPlug.position.set(0, 0, 0.034);
+            suctionDart.add(dartCenterPlug);
+
+            root.add(suctionDart);
             break;
         }
 
