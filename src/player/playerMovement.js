@@ -28,6 +28,10 @@ import {
     isInputLocked
 } from '../systems/inputLockSystem.js';
 
+import {
+    isSuctionAimingActive
+} from '../systems/suctionPistolSystem.js';
+
 // Vectores reutilizables para cálculo de movimiento (Zero-Allocation por frame)
 const _forward = new THREE.Vector3();
 const _right = new THREE.Vector3();
@@ -109,7 +113,8 @@ if(isInputLocked()){
 
     _move.normalize();
 
-    const totalDistance = 6 * delta;
+    const moveSpeed = isSuctionAimingActive() ? 2.6 : 6;
+    const totalDistance = moveSpeed * delta;
     _move.multiplyScalar(totalDistance);
 
     // =========================

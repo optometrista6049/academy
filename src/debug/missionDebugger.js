@@ -583,7 +583,7 @@ export const MISSION_PRESETS = [
             startMissionFromData(mission005);
             addInventoryItem('suctionPistol');
             equipInventoryItem('suctionPistol', { silent: true });
-            teleportPlayer(198.0, 0, 174.0);
+            teleportPlayer(213.0, 0, 166.0);
             syncMuebleDrawerTransform({ syncState: true });
             syncColorChestVisualState();
             syncWoodenCrateVisualState();

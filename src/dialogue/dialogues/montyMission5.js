@@ -6,8 +6,8 @@
 
 export function buildMontyMission5IntroDialogue(isMobile = false) {
     const controlsPage = isMobile
-        ? 'Cuando el perro se detenga en algún punto de la orilla para beber u olfatear y suelte el papel en el suelo, toca el botón de apuntar para encuadrar sobre el hombro deslizando por el lado derecho de la pantalla y toca el botón de disparo. Si la ventosa sella, mantén pulsado ese mismo botón para tirar dentro de la zona verde de la barra de tensión y suéltalo un instante cuando veas que el perro pega un tirón.'
-        : 'Cuando el perro se detenga en algún punto de la orilla para beber u olfatear y suelte el papel en el suelo, pulsa la tecla Q (o el botón de mira en pantalla) para apuntar sobre el hombro, mueve el ratón para encuadrar y dispara con clic izquierdo. Si la ventosa sella, mantén pulsado el clic izquierdo para recoger dentro de la zona verde de la barra de tensión y suelta un instante cuando veas que el perro pega un tirón.';
+        ? 'El perro suele corretear y jugar por la pradera junto al arroyo antes de detenerse en algún punto de la orilla para beber y soltar el papel en el suelo. Cuando lo haga, toca el botón de apuntar para pasar a primera persona, desliza por el lado derecho para encuadrar, usa los botones − y + si necesitas hacer zoom y pulsa Disparar. Si la ventosa sella, mantén pulsado ese mismo botón para tirar dentro de la zona verde de la barra de tensión y suéltalo un instante cuando veas que el perro pega un tirón.'
+        : 'El perro suele corretear y jugar por la pradera junto al arroyo antes de detenerse en algún punto de la orilla para beber y soltar el papel en el suelo. Cuando lo haga, pulsa la tecla Q (o el botón de apuntar en pantalla) para pasar a primera persona, mueve el ratón para encuadrar, ajusta el zoom con la rueda (o con + / −) y dispara con clic izquierdo. Si la ventosa sella, mantén pulsado el clic izquierdo para recoger dentro de la zona verde de la barra de tensión y suelta un instante cuando veas que el perro pega un tirón.';
 
     return {
         speaker: 'Monty',

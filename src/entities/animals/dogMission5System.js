@@ -9,10 +9,14 @@
 
 import * as THREE from 'three';
 import { scene } from '../../core/scene.js';
+import { renderer } from '../../core/renderer.js';
+import { WORLD_LIMIT } from '../../core/config.js';
 import { loadModel } from '../../systems/modelLoader.js';
 import { getHeightAt } from '../../terrain/terrainHeight.js';
 import { riverSpline, isPointInRiverWater } from '../../terrain/riverPath.js';
 import { isPointNearBridge } from '../../environment/bridgeSystem.js';
+import { isWaterCollision } from '../collisions.js';
+import { getNearbyCollidables } from '../../systems/chunkSystem.js';
 import { gameState } from '../../state/gameState.js';
 import { runtimeState } from '../../state/runtimeState.js';
 import {
@@ -24,9 +28,36 @@ import { saveGame } from '../../systems/saveSystem.js';
 import { isLocalEditorRuntime, isViteDevServerRuntime } from '../../config/devConfig.js';
 
 const DOC_TEXTURE_URL = 'assets/docs/m05_astigmatismo.jpg';
-const DOG_DESIRED_HEIGHT = 0.84;
+const DOG_DESIRED_HEIGHT = 1.10;
 const STEALTH_FLEE_RADIUS = 6.5;
-const SPOT_T_VALUES = [0.438, 0.415, 0.392, 0.368, 0.344, 0.320];
+const SAFE_WORLD_MAX_X = WORLD_LIMIT - 6.0; // 227 m (margen limpio antes de montañas)
+const SAFE_WORLD_MAX_Z = WORLD_LIMIT - 9.0; // 224 m
+
+// 6 puntos naturales de parada/bebida a lo largo de la orilla este/sureste de Río 1,
+// evitando el puente bridge_river1_1 ((206, 180) <-> (196, 187.84), en torno a t ≈ 0.45-0.48)
+const BANK_SPOT_T_VALUES = [0.555, 0.522, 0.422, 0.396, 0.368, 0.340];
+
+// 12 puntos de correteo en la pradera abierta al este/sureste de Río 1 (11-28 m tierra adentro)
+const MEADOW_SPOT_COORDS = [
+    [194.5, 157.5],
+    [204.5, 159.0],
+    [214.0, 158.0],
+    [223.0, 162.0],
+    [209.5, 168.5],
+    [220.5, 171.0],
+    [217.5, 178.5],
+    [225.0, 180.0],
+    [221.5, 187.5],
+    [225.0, 193.5],
+    [224.0, 200.5],
+    [225.5, 206.5]
+];
+
+// Punto de rodeo suave en la pradera al este de la cabecera del puente bridge_river1_1 (206, 180)
+const BRIDGE_EAST_X = 206.0;
+const BRIDGE_EAST_Z = 180.0;
+const BRIDGE_BYPASS_X = 217.5;
+const BRIDGE_BYPASS_Z = 179.0;
 
 let dogModel = null;
 let dogGroundOffset = 0;
@@ -36,21 +67,30 @@ let currentClipName = '';
 const dogActions = {};
 let headBone = null;
 let snoutTipNode = null;
+let neckBone = null;
 let proceduralDogRig = null;
+let dogContactShadow = null;
 
 let docGroup = null;
 let docMesh = null;
+let docDropRingMesh = null;
 let docTargetCollider = null;
 let dogHitCollider = null;
 
 const bankSpots = [];
+const meadowSpots = [];
+let spotsValidatedWithCollidables = false;
 let dogState = 'hidden'; // 'hidden' | 'roam' | 'play_idle' | 'distracted_drink' | 'alert_flee' | 'tug_of_war' | 'completed_away'
-let currentSpotIndex = 0;
-let targetSpotIndex = 1;
+let currentSpotIndex = 1;
+let lastMeadowIndex = -1;
+let activeWaypoint = null; // { type: 'bank' | 'meadow', index, pos, lookPos, spot }
+let meadowHopsRemaining = 0;
 let stateTimer = 0;
-let drinkWaitCooldown = 1.5;
+let drinkWaitCooldown = 1.0;
 let tugActionTimer = 0;
 let isDogCurrentlyTugging = false;
+let stuckTimer = 0;
+let lastStuckDist = Infinity;
 let initialized = false;
 let noticeBannerEl = null;
 let noticeBannerTimer = null;
@@ -58,14 +98,123 @@ let noticeBannerTimer = null;
 // Vectores reutilizables (Zero-GC en el bucle por frame)
 const _tmpVecA = new THREE.Vector3();
 const _tmpVecB = new THREE.Vector3();
+const _tmpScale = new THREE.Vector3();
 const _tmpQuat = new THREE.Quaternion();
 const _tmpEuler = new THREE.Euler();
-const _snoutLocalOffset = new THREE.Vector3(0, 0.04, 0.24);
+const _snoutLocalOffset = new THREE.Vector3(0, 0.05, 0.31);
+const _steerOut = { x: 0, z: 0 };
 
-function buildBankSpots() {
+function normalizeAngle(rad) {
+    let a = rad;
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+}
+
+function isPointBlockedForDog(x, z, extraRadius = 0.72, { allowNearWater = false } = {}) {
+    if (x > SAFE_WORLD_MAX_X || x < 176.0 || z > SAFE_WORLD_MAX_Z || z < 146.0) return true;
+    if (isPointNearBridge(x, z, 4.6)) return true;
+    if (isWaterCollision(x, z)) return true;
+    if (!allowNearWater && isPointInRiverWater(x, z)) return true;
+
+    const nearby = getNearbyCollidables(x, z);
+    for (let i = 0; i < nearby.length; i++) {
+        const o = nearby[i];
+        if (!o || !o.position || o.visible === false) continue;
+
+        const ox = o.position.x;
+        const oz = o.position.z;
+        const obb = o.userData?.obbCollision;
+        if (obb && typeof obb.halfX === 'number' && typeof obb.halfZ === 'number') {
+            const ry = o.rotation ? o.rotation.y : 0;
+            const cosR = Math.cos(ry);
+            const sinR = Math.sin(ry);
+            const dx = x - ox;
+            const dz = z - oz;
+            const lx = dx * cosR - dz * sinR - (obb.offsetX || 0);
+            const lz = dx * sinR + dz * cosR - (obb.offsetZ || 0);
+            const cx = Math.max(-obb.halfX, Math.min(obb.halfX, lx));
+            const cz = Math.max(-obb.halfZ, Math.min(obb.halfZ, lz));
+            const ex = lx - cx;
+            const ez = lz - cz;
+            if (ex * ex + ez * ez < extraRadius * extraRadius) return true;
+            continue;
+        }
+
+        const r = (typeof o.userData?.radius === 'number' ? o.userData.radius : 1.0) + extraRadius;
+        const dx = x - ox;
+        const dz = z - oz;
+        if (dx * dx + dz * dz < r * r) return true;
+    }
+
+    return false;
+}
+
+function segmentCrossesBridgeApron(ax, az, bx, bz, margin = 5.4) {
+    const abx = bx - ax;
+    const abz = bz - az;
+    const lenSq = abx * abx + abz * abz;
+    if (lenSq < 1.0) return false;
+    const t = Math.max(0, Math.min(1, ((BRIDGE_EAST_X - ax) * abx + (BRIDGE_EAST_Z - az) * abz) / lenSq));
+    const px = ax + abx * t;
+    const pz = az + abz * t;
+    return Math.hypot(px - BRIDGE_EAST_X, pz - BRIDGE_EAST_Z) < margin;
+}
+
+function computeDogAvoidance(x, z, avoidDist = 1.75) {
+    let steerX = 0;
+    let steerZ = 0;
+
+    // Repulsión suave de la cabecera del puente bridge_river1_1
+    const bdx = x - BRIDGE_EAST_X;
+    const bdz = z - BRIDGE_EAST_Z;
+    const bdSq = bdx * bdx + bdz * bdz;
+    const bridgeSafeR = 6.2;
+    if (bdSq > 0.001 && bdSq < bridgeSafeR * bridgeSafeR) {
+        const bd = Math.sqrt(bdSq);
+        const w = (bridgeSafeR - bd) / bridgeSafeR;
+        steerX += (bdx / bd) * w * 2.2;
+        steerZ += (bdz / bd) * w * 2.2;
+    }
+
+    // Margen suave antes de los límites del mapa/montañas
+    if (x > SAFE_WORLD_MAX_X - 2.2) steerX -= (x - (SAFE_WORLD_MAX_X - 2.2)) * 0.9;
+    if (z > SAFE_WORLD_MAX_Z - 2.2) steerZ -= (z - (SAFE_WORLD_MAX_Z - 2.2)) * 0.9;
+
+    // Repulsión de árboles, rocas y montañas cercanas
+    const nearby = getNearbyCollidables(x, z);
+    for (let i = 0; i < nearby.length; i++) {
+        const o = nearby[i];
+        if (!o || !o.position || o.visible === false) continue;
+
+        const ox = o.position.x;
+        const oz = o.position.z;
+        const obb = o.userData?.obbCollision;
+        let rad = typeof o.userData?.radius === 'number' ? o.userData.radius : 1.05;
+        if (obb && typeof obb.halfX === 'number' && typeof obb.halfZ === 'number') {
+            rad = Math.max(obb.halfX, obb.halfZ) + 0.35;
+        }
+        const safeR = rad + avoidDist;
+        const dx = x - ox;
+        const dz = z - oz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 0.0001 && dSq < safeR * safeR) {
+            const d = Math.sqrt(dSq);
+            const strength = (safeR - d) / safeR;
+            steerX += (dx / d) * strength * 1.65;
+            steerZ += (dz / d) * strength * 1.65;
+        }
+    }
+
+    _steerOut.x = steerX;
+    _steerOut.z = steerZ;
+    return _steerOut;
+}
+
+function buildBankAndMeadowSpots() {
     bankSpots.length = 0;
-    for (let i = 0; i < SPOT_T_VALUES.length; i++) {
-        const t = SPOT_T_VALUES[i];
+    for (let i = 0; i < BANK_SPOT_T_VALUES.length; i++) {
+        const t = BANK_SPOT_T_VALUES[i];
         const center = riverSpline.getPoint(t);
         const tan = riverSpline.getTangent(t);
         let nx = -tan.z;
@@ -78,51 +227,160 @@ function buildBankSpots() {
             nz = -nz;
         }
 
-        const wetOffset = 4.65;
-        let dryOffset = 6.25;
-        let wetX = Math.min(229.0, center.x + nx * wetOffset);
-        let wetZ = Math.min(222.0, center.z + nz * wetOffset);
-        let dryX = Math.min(229.5, center.x + nx * dryOffset);
-        let dryZ = Math.min(222.5, center.z + nz * dryOffset);
+        const wetOffset = 4.75;
+        let dryOffset = 6.35;
+        let wetX = Math.min(SAFE_WORLD_MAX_X - 0.5, center.x + nx * wetOffset);
+        let wetZ = Math.min(SAFE_WORLD_MAX_Z - 0.5, center.z + nz * wetOffset);
+        let dryX = Math.min(SAFE_WORLD_MAX_X, center.x + nx * dryOffset);
+        let dryZ = Math.min(SAFE_WORLD_MAX_Z, center.z + nz * dryOffset);
 
-        if (isPointNearBridge(dryX, dryZ, 3.6) || isPointInRiverWater(dryX, dryZ)) {
-            dryOffset += 1.0;
-            dryX = Math.min(229.5, center.x + nx * dryOffset);
-            dryZ = Math.min(222.5, center.z + nz * dryOffset);
+        for (let tries = 0; tries < 4; tries++) {
+            if (!isPointNearBridge(dryX, dryZ, 4.8) && !isWaterCollision(dryX, dryZ) && !isPointBlockedForDog(dryX, dryZ, 0.55, { allowNearWater: true })) {
+                break;
+            }
+            dryOffset += 0.9;
+            dryX = Math.min(SAFE_WORLD_MAX_X, center.x + nx * dryOffset);
+            dryZ = Math.min(SAFE_WORLD_MAX_Z, center.z + nz * dryOffset);
         }
-        if (isPointInRiverWater(wetX, wetZ)) {
-            wetX = Math.min(229.0, center.x + nx * (wetOffset + 0.55));
-            wetZ = Math.min(222.0, center.z + nz * (wetOffset + 0.55));
+        for (let tries = 0; tries < 3; tries++) {
+            if (!isPointInRiverWater(wetX, wetZ) && !isPointNearBridge(wetX, wetZ, 4.4)) {
+                break;
+            }
+            wetX = Math.min(SAFE_WORLD_MAX_X - 0.5, wetX + nx * 0.6);
+            wetZ = Math.min(SAFE_WORLD_MAX_Z - 0.5, wetZ + nz * 0.6);
+        }
+
+        if (isPointNearBridge(dryX, dryZ, 4.4) || isPointInRiverWater(dryX, dryZ)) {
+            continue;
         }
 
         bankSpots.push({
-            index: i,
+            index: bankSpots.length,
             t,
             wetPos: new THREE.Vector3(wetX, getHeightAt(wetX, wetZ), wetZ),
             dryPos: new THREE.Vector3(dryX, getHeightAt(dryX, dryZ), dryZ),
             waterLook: new THREE.Vector3(center.x + nx * 1.4, center.y, center.z + nz * 1.4),
-            shoreLook: new THREE.Vector3(center.x + nx * 8.0, center.y, center.z + nz * 8.0)
+            shoreLook: new THREE.Vector3(center.x + nx * 9.0, center.y, center.z + nz * 9.0)
+        });
+    }
+
+    meadowSpots.length = 0;
+    for (let i = 0; i < MEADOW_SPOT_COORDS.length; i++) {
+        const [bx, bz] = MEADOW_SPOT_COORDS[i];
+        let sx = Math.min(SAFE_WORLD_MAX_X - 0.5, bx);
+        let sz = Math.min(SAFE_WORLD_MAX_Z - 0.5, bz);
+        if (isPointBlockedForDog(sx, sz, 0.95)) {
+            // Intentar un pequeño desplazamiento en espiral si un árbol cae justo encima
+            let found = false;
+            for (let a = 0; a < 8 && !found; a++) {
+                const ang = (a / 8) * Math.PI * 2;
+                const cx = Math.min(SAFE_WORLD_MAX_X - 0.5, bx + Math.cos(ang) * 2.4);
+                const cz = Math.min(SAFE_WORLD_MAX_Z - 0.5, bz + Math.sin(ang) * 2.4);
+                if (!isPointBlockedForDog(cx, cz, 0.95)) {
+                    sx = cx;
+                    sz = cz;
+                    found = true;
+                }
+            }
+            if (!found) continue;
+        }
+        meadowSpots.push({
+            index: meadowSpots.length,
+            pos: new THREE.Vector3(sx, getHeightAt(sx, sz), sz)
         });
     }
 }
 
 function getSpotPoolForProgress() {
+    const maxIdx = Math.max(0, bankSpots.length - 1);
+    const clampList = (arr) => arr.filter((idx) => idx >= 0 && idx <= maxIdx);
     const pieces = getRecoveredPiecesCount();
-    if (pieces <= 0) return [0, 1, 2, 3];
-    if (pieces === 1) return [2, 3, 4, 5];
-    return [3, 4, 5];
-}
-
-function pickNextRandomSpotIndex(excludeIdx = -1) {
-    const pool = getSpotPoolForProgress();
-    const candidates = pool.filter((idx) => idx !== excludeIdx);
-    const list = candidates.length > 0 ? candidates : pool;
-    return list[Math.floor(Math.random() * list.length)] ?? 0;
+    if (pieces <= 0) return clampList([1, 0, 2, 3]);
+    if (pieces === 1) return clampList([1, 2, 3, 4]);
+    return clampList([2, 3, 4, 5]);
 }
 
 function getSpotTargetPos(spot) {
     if (!spot) return null;
     return gameState.flags?.m05WetGrassFailed ? spot.dryPos : spot.wetPos;
+}
+
+function pickNextBankSpotIndex(excludeIdx = -1) {
+    const pool = getSpotPoolForProgress();
+    const player = runtimeState.player;
+    let candidates = pool.filter((idx) => idx !== excludeIdx);
+    if (player && candidates.length > 1) {
+        const farEnough = candidates.filter((idx) => {
+            const pt = getSpotTargetPos(bankSpots[idx]);
+            return pt && Math.hypot(pt.x - player.position.x, pt.z - player.position.z) >= 7.5;
+        });
+        if (farEnough.length > 0) candidates = farEnough;
+    }
+    const list = candidates.length > 0 ? candidates : pool;
+    return list[Math.floor(Math.random() * list.length)] ?? 0;
+}
+
+function pickNextMeadowWaypoint() {
+    if (meadowSpots.length === 0) return null;
+    const player = runtimeState.player;
+    const curX = dogModel ? dogModel.position.x : 210;
+    const curZ = dogModel ? dogModel.position.z : 172;
+
+    let candidates = meadowSpots.filter((s) => {
+        if (s.index === lastMeadowIndex) return false;
+        const d = Math.hypot(s.pos.x - curX, s.pos.z - curZ);
+        return d >= 6.5 && d <= 30.0;
+    });
+    if (candidates.length === 0) {
+        candidates = meadowSpots.filter((s) => s.index !== lastMeadowIndex);
+    }
+    if (candidates.length === 0) {
+        candidates = meadowSpots;
+    }
+    if (player && candidates.length > 1) {
+        const away = candidates.filter(
+            (s) => Math.hypot(s.pos.x - player.position.x, s.pos.z - player.position.z) >= 8.0
+        );
+        if (away.length > 0) candidates = away;
+    }
+
+    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    lastMeadowIndex = chosen.index;
+    return {
+        type: 'meadow',
+        index: chosen.index,
+        pos: chosen.pos,
+        lookPos: null,
+        spot: null
+    };
+}
+
+function setBankWaypoint(spotIdx) {
+    const spot = bankSpots[spotIdx] || bankSpots[0];
+    if (!spot) {
+        activeWaypoint = null;
+        return;
+    }
+    activeWaypoint = {
+        type: 'bank',
+        index: spot.index,
+        pos: getSpotTargetPos(spot),
+        lookPos: spot.waterLook,
+        spot
+    };
+    stuckTimer = 0;
+    lastStuckDist = Infinity;
+}
+
+function assignNextRoamWaypoint() {
+    if (meadowHopsRemaining > 0 && meadowSpots.length > 0) {
+        meadowHopsRemaining -= 1;
+        activeWaypoint = pickNextMeadowWaypoint();
+        stuckTimer = 0;
+        lastStuckDist = Infinity;
+        return;
+    }
+    setBankWaypoint(pickNextBankSpotIndex(currentSpotIndex));
 }
 
 export function getRecoveredPiecesCount() {
@@ -182,34 +440,273 @@ function playDogAnimation(candidateNames, { fade = 0.22, loopOnce = false, timeS
     currentClipName = name;
 }
 
+function createDogContactShadow() {
+    if (dogContactShadow || typeof document === 'undefined') return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    let tex = null;
+    if (ctx) {
+        const grad = ctx.createRadialGradient(64, 64, 14, 64, 64, 60);
+        grad.addColorStop(0.0, 'rgba(12, 20, 14, 0.48)');
+        grad.addColorStop(0.52, 'rgba(12, 20, 14, 0.24)');
+        grad.addColorStop(1.0, 'rgba(12, 20, 14, 0.0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 128, 128);
+        tex = new THREE.CanvasTexture(canvas);
+        tex.needsUpdate = true;
+    }
+
+    const geo = new THREE.PlaneGeometry(1.12, 1.62);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1
+    });
+    dogContactShadow = new THREE.Mesh(geo, mat);
+    dogContactShadow.name = 'M05DogContactShadow';
+    dogContactShadow.renderOrder = -1;
+    dogContactShadow.visible = false;
+    scene.add(dogContactShadow);
+}
+
+function createVividDocumentTexture(image) {
+    if (typeof document === 'undefined' || !image) return null;
+    const maxDim = 768;
+    const natW = image.naturalWidth || image.width || 512;
+    const natH = image.naturalHeight || image.height || 364;
+    const ratio = Math.min(1, maxDim / Math.max(natW, natH));
+    const w = Math.max(64, Math.round(natW * ratio));
+    const h = Math.max(64, Math.round(natH * ratio));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.drawImage(image, 0, 0, w, h);
+
+    // Realce limpio de saturación y contraste sin añadir ningún marco ni borde al papel
+    try {
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+        const sat = 1.82;
+        const contrast = 1.16;
+        const bright = 10;
+        for (let i = 0; i < data.length; i += 4) {
+            let r = data[i];
+            let g = data[i + 1];
+            let b = data[i + 2];
+
+            // Contraste y brillo suave
+            r = (r - 128) * contrast + 128 + bright;
+            g = (g - 128) * contrast + 128 + bright;
+            b = (b - 128) * contrast + 128 + bright;
+
+            // Saturación alrededor de la luminancia (mantiene el blanco puro del papel)
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            r = lum + (r - lum) * sat;
+            g = lum + (g - lum) * sat;
+            b = lum + (b - lum) * sat;
+
+            data[i] = r < 0 ? 0 : (r > 255 ? 255 : r);
+            data[i + 1] = g < 0 ? 0 : (g > 255 ? 255 : g);
+            data[i + 2] = b < 0 ? 0 : (b > 255 ? 255 : b);
+        }
+        ctx.putImageData(imgData, 0, 0);
+    } catch (_) {
+        // Fallback si el origen no permite lectura de píxeles
+        if ('filter' in ctx) {
+            ctx.filter = 'saturate(1.75) contrast(1.16) brightness(1.06)';
+            ctx.drawImage(image, 0, 0, w, h);
+            ctx.filter = 'none';
+        }
+    }
+
+    const canvasTex = new THREE.CanvasTexture(canvas);
+    canvasTex.encoding = THREE.LinearEncoding;
+    const maxAniso = renderer?.capabilities?.getMaxAnisotropy?.() || 1;
+    canvasTex.anisotropy = Math.min(8, maxAniso);
+    canvasTex.needsUpdate = true;
+    return canvasTex;
+}
+
+function createDocumentDropRing() {
+    if (docDropRingMesh || typeof document === 'undefined') return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    let tex = null;
+    if (ctx) {
+        const grad = ctx.createRadialGradient(64, 64, 24, 64, 64, 62);
+        grad.addColorStop(0.0, 'rgba(56, 189, 248, 0.0)');
+        grad.addColorStop(0.62, 'rgba(56, 189, 248, 0.12)');
+        grad.addColorStop(0.76, 'rgba(186, 230, 253, 0.62)');
+        grad.addColorStop(0.84, 'rgba(52, 211, 153, 0.55)');
+        grad.addColorStop(0.92, 'rgba(56, 189, 248, 0.14)');
+        grad.addColorStop(1.0, 'rgba(56, 189, 248, 0.0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 128, 128);
+        tex = new THREE.CanvasTexture(canvas);
+        tex.needsUpdate = true;
+    }
+
+    const geo = new THREE.PlaneGeometry(1.42, 1.42);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.68,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2
+    });
+    docDropRingMesh = new THREE.Mesh(geo, mat);
+    docDropRingMesh.name = 'M05DocumentDropRing';
+    docDropRingMesh.renderOrder = 1;
+    docDropRingMesh.visible = false;
+    scene.add(docDropRingMesh);
+}
+
+function styleDogMaterialsAndCollar(model, targetNeckBone) {
+    // Opción 3: Gris azulado pizarra cálido + vientre/hocico crema claro (sin llegar a negro)
+    const tuneSingleMaterial = (orig) => {
+        if (!orig || typeof orig.clone !== 'function') return orig;
+        const mat = orig.clone();
+        const key = (mat.name || '').trim().toLowerCase();
+        if (key === 'main') {
+            mat.color.setHex(0x4d6280);
+            mat.metalness = 0.05;
+            mat.roughness = 0.74;
+        } else if (key === 'main_light') {
+            mat.color.setHex(0xf0eadc);
+            mat.metalness = 0.03;
+            mat.roughness = 0.78;
+        } else if (key === 'black') {
+            mat.color.setHex(0x1f2633);
+            mat.metalness = 0.08;
+            mat.roughness = 0.44;
+        } else if (key === 'eyes_white') {
+            mat.color.setHex(0xf8fafc);
+            mat.metalness = 0.02;
+            mat.roughness = 0.25;
+        } else if (key === 'eyes_pupil' || key === 'eyes_black') {
+            mat.color.setHex(0x0b0f17);
+            mat.metalness = 0.12;
+            mat.roughness = 0.20;
+        } else if ('metalness' in mat) {
+            mat.metalness = Math.min(0.1, mat.metalness || 0);
+            mat.roughness = Math.max(0.68, mat.roughness || 0.72);
+        }
+        mat.needsUpdate = true;
+        return mat;
+    };
+
+    model.traverse((node) => {
+        if (!node.isMesh || !node.material) return;
+        node.material = Array.isArray(node.material)
+            ? node.material.map(tuneSingleMaterial)
+            : tuneSingleMaterial(node.material);
+    });
+
+    if (!targetNeckBone || targetNeckBone.getObjectByName('M05DogCollar')) return;
+
+    model.updateMatrixWorld(true);
+    targetNeckBone.getWorldScale(_tmpScale);
+    const avgScale = Math.max(0.001, (_tmpScale.x + _tmpScale.y + _tmpScale.z) / 3);
+    const invScale = 1.0 / avgScale;
+
+    // Collar rojo coral brillante con pequeña chapa dorada en el pecho (en metros reales)
+    const collarGroup = new THREE.Group();
+    collarGroup.name = 'M05DogCollar';
+    collarGroup.scale.setScalar(invScale);
+    collarGroup.position.set(0, 0.012 * invScale, 0.011 * invScale);
+
+    const bandMat = new THREE.MeshStandardMaterial({
+        color: 0xe11d48,
+        roughness: 0.34,
+        metalness: 0.06,
+        emissive: 0x3b0712,
+        emissiveIntensity: 0.18
+    });
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.148, 0.027, 12, 24), bandMat);
+    band.rotation.x = Math.PI * 0.5;
+    // Sección ovalada del cuello del modelo (X ±0.13 m, Z ±0.17 m)
+    band.scale.set(1.0, 1.24, 1.0);
+    band.castShadow = true;
+    collarGroup.add(band);
+
+    const tagMat = new THREE.MeshStandardMaterial({
+        color: 0xfbbf24,
+        roughness: 0.28,
+        metalness: 0.45,
+        emissive: 0x451a03,
+        emissiveIntensity: 0.16
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0045, 8, 12), tagMat);
+    ring.position.set(0, -0.020, -0.198);
+    ring.rotation.y = Math.PI * 0.5;
+    collarGroup.add(ring);
+
+    const tag = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.030, 0.009, 16), tagMat);
+    tag.position.set(0, -0.048, -0.212);
+    tag.rotation.x = Math.PI * 0.5 - 0.35;
+    collarGroup.add(tag);
+
+    targetNeckBone.add(collarGroup);
+}
+
 function createDocumentVisual() {
     docGroup = new THREE.Group();
     docGroup.name = 'M05StolenDocument';
 
-    // Hoja ligeramente curvada para que destaque natural en la hierba y el hocico
-    const geo = new THREE.PlaneGeometry(0.48, 0.34, 8, 4);
+    // Hoja de lámina óptica más visible y ligeramente curvada (sin marco ni borde añadido)
+    const geo = new THREE.PlaneGeometry(0.76, 0.54, 10, 6);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
         const px = pos.getX(i);
         const py = pos.getY(i);
-        const arch = Math.cos((px / 0.24) * Math.PI * 0.5) * 0.018 + Math.sin((py / 0.17) * Math.PI) * 0.008;
+        const arch = Math.cos((px / 0.38) * Math.PI * 0.5) * 0.026 + Math.sin((py / 0.27) * Math.PI) * 0.011;
         pos.setZ(i, arch);
     }
     geo.computeVertexNormals();
 
     const mat = new THREE.MeshStandardMaterial({
-        color: 0xfefcf5,
-        roughness: 0.72,
-        metalness: 0.04,
+        color: 0xffffff,
+        roughness: 0.62,
+        metalness: 0.02,
+        emissive: 0x000000,
+        emissiveIntensity: 0.0,
         side: THREE.DoubleSide
     });
 
     const texUrl = resolveVersionedAssetUrl(DOC_TEXTURE_URL) || DOC_TEXTURE_URL;
     const texLoader = new THREE.TextureLoader();
     texLoader.load(texUrl, (tex) => {
-        tex.encoding = THREE.sRGBEncoding;
-        tex.needsUpdate = true;
-        mat.map = tex;
+        const vividTex = createVividDocumentTexture(tex.image);
+        if (vividTex) {
+            tex.dispose();
+            mat.map = vividTex;
+            mat.emissiveMap = vividTex;
+        } else {
+            tex.encoding = THREE.LinearEncoding;
+            tex.needsUpdate = true;
+            mat.map = tex;
+            mat.emissiveMap = tex;
+        }
+        mat.emissive.setHex(0xffffff);
+        mat.emissiveIntensity = 0.22;
         mat.needsUpdate = true;
     });
 
@@ -219,8 +716,8 @@ function createDocumentVisual() {
     docMesh.receiveShadow = true;
     docGroup.add(docMesh);
 
-    // Collider de puntería para raycast estable
-    const targetGeo = new THREE.SphereGeometry(0.42, 10, 8);
+    // Collider de puntería para raycast estable acorde al tamaño ampliado
+    const targetGeo = new THREE.SphereGeometry(0.60, 10, 8);
     const targetMat = new THREE.MeshBasicMaterial({ visible: false });
     docTargetCollider = new THREE.Mesh(targetGeo, targetMat);
     docTargetCollider.userData = { m05TargetType: 'document' };
@@ -228,29 +725,47 @@ function createDocumentVisual() {
 
     scene.add(docGroup);
 
-    // Collider corporal del perro para distinguir si el tiro dio al perro y no al documento
-    const dogColGeo = new THREE.SphereGeometry(0.56, 10, 8);
+    // Collider corporal del perro ajustado a DOG_DESIRED_HEIGHT = 1.10 m
+    const dogColGeo = new THREE.SphereGeometry(0.72, 10, 8);
     const dogColMat = new THREE.MeshBasicMaterial({ visible: false });
     dogHitCollider = new THREE.Mesh(dogColGeo, dogColMat);
     dogHitCollider.userData = { m05TargetType: 'dog' };
     scene.add(dogHitCollider);
+
+    createDocumentDropRing();
+    createDogContactShadow();
 }
 
 function updateDocumentScaleForPieces() {
     if (!docMesh) return;
     const pieces = getRecoveredPiecesCount();
-    const scaleX = pieces === 0 ? 1.0 : (pieces === 1 ? 0.72 : 0.44);
+    const scaleX = pieces === 0 ? 1.0 : (pieces === 1 ? 0.80 : 0.62);
     docMesh.scale.set(scaleX, 1.0, 1.0);
+}
+
+function syncDogContactShadow() {
+    if (!dogContactShadow || !dogModel) return;
+    if (!dogModel.visible) {
+        dogContactShadow.visible = false;
+        return;
+    }
+    const yaw = dogModel.rotation.y;
+    const sx = dogModel.position.x + Math.sin(yaw) * 0.14;
+    const sz = dogModel.position.z + Math.cos(yaw) * 0.14;
+    dogContactShadow.position.set(sx, getHeightAt(sx, sz) + 0.036, sz);
+    dogContactShadow.rotation.y = yaw;
+    dogContactShadow.visible = true;
 }
 
 function syncDocumentTransform(delta, elapsed) {
     if (!docGroup || !dogModel) return;
     updateDocumentScaleForPieces();
+    syncDogContactShadow();
 
     if (dogHitCollider) {
         dogHitCollider.position.set(
             dogModel.position.x,
-            dogModel.position.y + 0.46,
+            dogModel.position.y + 0.58,
             dogModel.position.z
         );
     }
@@ -258,10 +773,11 @@ function syncDocumentTransform(delta, elapsed) {
     if (dogState === 'distracted_drink' || dogState === 'tug_of_war') {
         const forwardX = Math.sin(dogModel.rotation.y);
         const forwardZ = Math.cos(dogModel.rotation.y);
-        const offsetDist = dogState === 'tug_of_war' ? 0.74 : 0.72;
+        const offsetDist = dogState === 'tug_of_war' ? 0.96 : 0.92;
         const dx = dogModel.position.x + forwardX * offsetDist;
         const dz = dogModel.position.z + forwardZ * offsetDist;
-        const dy = getHeightAt(dx, dz) + 0.032;
+        const groundY = getHeightAt(dx, dz);
+        const dy = groundY + 0.088;
 
         docGroup.position.set(dx, dy, dz);
         let jitterRot = 0;
@@ -270,8 +786,24 @@ function syncDocumentTransform(delta, elapsed) {
             docGroup.position.x += Math.cos(elapsed * 26) * 0.03;
             docGroup.position.z += Math.sin(elapsed * 29) * 0.03;
         }
-        docGroup.rotation.set(0, dogModel.rotation.y + 0.25 + jitterRot, 0);
+        docGroup.rotation.set(0.16, dogModel.rotation.y + 0.28 + jitterRot, 0.04);
+
+        if (docDropRingMesh) {
+            if (dogState === 'distracted_drink' && dogModel.visible) {
+                docDropRingMesh.visible = true;
+                docDropRingMesh.position.set(dx, groundY + 0.042, dz);
+                const breath = 1.0 + Math.sin(elapsed * 3.2) * 0.07;
+                docDropRingMesh.scale.set(breath, 1, breath);
+                docDropRingMesh.material.opacity = 0.56 + Math.sin(elapsed * 3.2) * 0.18;
+            } else {
+                docDropRingMesh.visible = false;
+            }
+        }
         return;
+    }
+
+    if (docDropRingMesh) {
+        docDropRingMesh.visible = false;
     }
 
     // En la boca del perro mientras corretea o está alerta
@@ -279,9 +811,9 @@ function syncDocumentTransform(delta, elapsed) {
         dogModel.updateMatrixWorld(true);
         headBone.getWorldPosition(_tmpVecA);
         snoutTipNode.getWorldPosition(_tmpVecB);
-        // Colocar justo entre las mandíbulas (82 % hacia la punta del hocico)
-        docGroup.position.lerpVectors(_tmpVecA, _tmpVecB, 0.82);
-        docGroup.position.y -= 0.03;
+        // Colocar justo entre las mandíbulas (84 % hacia la punta del hocico)
+        docGroup.position.lerpVectors(_tmpVecA, _tmpVecB, 0.84);
+        docGroup.position.y -= 0.038;
 
         // En armaduras glTF de Blender, Head +Y apunta hacia el hocico
         headBone.getWorldQuaternion(_tmpQuat);
@@ -301,9 +833,9 @@ function syncDocumentTransform(delta, elapsed) {
         const fx = Math.sin(dogModel.rotation.y);
         const fz = Math.cos(dogModel.rotation.y);
         docGroup.position.set(
-            dogModel.position.x + fx * 0.48,
-            dogModel.position.y + 0.45,
-            dogModel.position.z + fz * 0.48
+            dogModel.position.x + fx * 0.62,
+            dogModel.position.y + 0.58,
+            dogModel.position.z + fz * 0.62
         );
         docGroup.rotation.set(0.3, dogModel.rotation.y, 0);
     }
@@ -316,9 +848,10 @@ function enterState(nextState, duration = 2.0) {
     stateTimer = duration;
 
     if (nextState === 'roam') {
-        playDogAnimation(['Walk', 'Gallop'], { fade: 0.2, timeScale: 1.05 });
+        playDogAnimation(['Walk', 'Gallop'], { fade: 0.2, timeScale: 1.1 });
     } else if (nextState === 'play_idle') {
-        playDogAnimation(['Idle_2', 'Idle'], { fade: 0.25 });
+        const animList = Math.random() < 0.45 ? ['Idle_2_HeadLow', 'Idle_2', 'Idle'] : ['Idle_2', 'Idle'];
+        playDogAnimation(animList, { fade: 0.25 });
     } else if (nextState === 'distracted_drink') {
         playDogAnimation(['Eating', 'Idle_2'], { fade: 0.25, timeScale: 0.92 });
     } else if (nextState === 'alert_flee') {
@@ -353,7 +886,7 @@ export function showMission5Feedback(text, tone = 'info', durationMs = 3400) {
             'box-shadow:0 12px 28px rgba(2, 6, 23, 0.42)',
             'pointer-events:none',
             'opacity:0',
-            'z-index:920',
+            'z-index:14900',
             'transition:opacity 0.22s ease, transform 0.22s ease'
         ].join(';');
         document.body.appendChild(noticeBannerEl);
@@ -383,10 +916,10 @@ function createProceduralShibaInu(startX, startZ) {
     const root = new THREE.Group();
     root.name = 'Mission5ShibaInuProcedural';
 
-    const coatMat = new THREE.MeshStandardMaterial({ color: 0xd97724, roughness: 0.72 });
-    const creamMat = new THREE.MeshStandardMaterial({ color: 0xfdf3dc, roughness: 0.76 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.45 });
-    const collarMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45 });
+    const coatMat = new THREE.MeshStandardMaterial({ color: 0x4d6280, roughness: 0.74, metalness: 0.05 });
+    const creamMat = new THREE.MeshStandardMaterial({ color: 0xf0eadc, roughness: 0.78, metalness: 0.03 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1f2633, roughness: 0.44, metalness: 0.08 });
+    const collarMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.34, metalness: 0.06 });
 
     const bodyGroup = new THREE.Group();
     bodyGroup.position.set(0, 0.38, 0);
@@ -474,6 +1007,7 @@ function createProceduralShibaInu(startX, startZ) {
         return pivot;
     });
 
+    root.scale.setScalar(1.30);
     root.position.set(startX, getHeightAt(startX, startZ), startZ);
     scene.add(root);
 
@@ -508,10 +1042,10 @@ function updateProceduralDogMotion(elapsed) {
 }
 
 export async function loadDogMission5NPC() {
-    buildBankSpots();
-    const initialSpot = bankSpots[0];
-    const startX = initialSpot ? initialSpot.wetPos.x : 213.0;
-    const startZ = initialSpot ? initialSpot.wetPos.z : 186.5;
+    buildBankAndMeadowSpots();
+    const initialSpot = bankSpots[1] || bankSpots[0];
+    const startX = initialSpot ? initialSpot.wetPos.x : 199.0;
+    const startZ = initialSpot ? initialSpot.wetPos.z : 170.5;
 
     const dogFileRegex = /(?:^|\/)(?:perro|shiba|dog)\.(?:glb|gltf)$/i;
     const matchesDogEntry = (entry) =>
@@ -558,6 +1092,7 @@ export async function loadDogMission5NPC() {
             dogGroundOffset = groundOffset;
             dogModel.name = 'Mission5ShibaInu';
 
+            let fallbackNeck = null;
             model.traverse((node) => {
                 const lowerName = (node.name || '').toLowerCase();
                 if (!snoutTipNode && (lowerName === 'head_end' || lowerName.includes('snout') || lowerName.includes('jaw'))) {
@@ -566,7 +1101,15 @@ export async function loadDogMission5NPC() {
                 if (!headBone && node.isBone && lowerName.includes('head') && !lowerName.includes('head_end')) {
                     headBone = node;
                 }
+                if (node.isBone && lowerName === 'neck2') {
+                    neckBone = node;
+                } else if (!fallbackNeck && node.isBone && (lowerName === 'neck1' || lowerName === 'neck3' || lowerName === 'neck')) {
+                    fallbackNeck = node;
+                }
             });
+            if (!neckBone) neckBone = fallbackNeck;
+
+            styleDogMaterialsAndCollar(model, neckBone);
 
             dogMixer = new THREE.AnimationMixer(model);
             if (Array.isArray(gltf?.animations)) {
@@ -593,6 +1136,8 @@ export function syncDogMission5VisibilityAndPhase({ resetPosition = false } = {}
     const active = isMission5DogPhaseActive();
     dogModel.visible = active;
     if (docGroup) docGroup.visible = active;
+    if (docDropRingMesh && !active) docDropRingMesh.visible = false;
+    if (dogContactShadow && !active) dogContactShadow.visible = false;
     if (dogHitCollider) dogHitCollider.visible = false;
 
     if (!active) {
@@ -601,16 +1146,27 @@ export function syncDogMission5VisibilityAndPhase({ resetPosition = false } = {}
     }
 
     if (resetPosition || dogState === 'hidden' || dogState === 'completed_away') {
+        buildBankAndMeadowSpots();
         const pool = getSpotPoolForProgress();
         currentSpotIndex = pool[0] ?? 0;
-        targetSpotIndex = pickNextRandomSpotIndex(currentSpotIndex);
-        const startSpot = bankSpots[currentSpotIndex];
+        const startSpot = bankSpots[currentSpotIndex] || bankSpots[0];
         const pos = getSpotTargetPos(startSpot);
         if (pos) {
             dogModel.position.set(pos.x, getHeightAt(pos.x, pos.z) + dogGroundOffset, pos.z);
         }
-        drinkWaitCooldown = 1.2;
-        enterState('play_idle', 1.4);
+        if (startSpot?.waterLook) {
+            dogModel.rotation.y = Math.atan2(
+                startSpot.waterLook.x - dogModel.position.x,
+                startSpot.waterLook.z - dogModel.position.z
+            );
+        }
+        // Arranca junto a la orilla listo para beber pronto y mostrar la ventana de disparo
+        meadowHopsRemaining = 0;
+        activeWaypoint = null;
+        drinkWaitCooldown = 0.8;
+        stuckTimer = 0;
+        lastStuckDist = Infinity;
+        enterState('play_idle', 1.1);
         syncDocumentTransform(0.016, performance.now() * 0.001);
     }
 }
@@ -645,11 +1201,16 @@ export function setDogTugBurstActive(tugging) {
     }
 }
 
+function startFleeToFreshBank(cooldown = 1.9, duration = 2.4) {
+    meadowHopsRemaining = 0;
+    setBankWaypoint(pickNextBankSpotIndex(currentSpotIndex));
+    drinkWaitCooldown = cooldown;
+    enterState('alert_flee', duration);
+}
+
 export function triggerDogStartleAfterTugFail(reasonText = '¡La ventosa se ha soltado!') {
     isDogCurrentlyTugging = false;
-    targetSpotIndex = pickNextRandomSpotIndex(currentSpotIndex);
-    drinkWaitCooldown = 3.2;
-    enterState('alert_flee', 2.4);
+    startFleeToFreshBank(1.9, 2.4);
     showMission5Feedback(reasonText, 'warn', 3200);
 }
 
@@ -657,15 +1218,16 @@ export function triggerDogFleeAfterPieceRecovered(pieceNum) {
     isDogCurrentlyTugging = false;
     if (pieceNum >= 3) {
         dogState = 'completed_away';
-        targetSpotIndex = bankSpots.length - 1;
         playDogAnimation(['Gallop'], { fade: 0.15, timeScale: 1.3 });
-        stateTimer = 2.6;
+        stateTimer = 2.8;
         return;
     }
 
-    targetSpotIndex = pickNextRandomSpotIndex(currentSpotIndex);
-    drinkWaitCooldown = 3.6;
-    enterState('alert_flee', 2.6);
+    // Tras recuperar un trozo, escapa dando un breve salto alegre por la pradera hacia otra parada
+    meadowHopsRemaining = meadowSpots.length > 0 ? 1 : 0;
+    assignNextRoamWaypoint();
+    drinkWaitCooldown = 2.6;
+    enterState('alert_flee', 2.8);
 }
 
 /**
@@ -678,9 +1240,9 @@ export function evaluateSuctionDartImpact(hitTargetType, hitPoint) {
     }
 
     if (!hitTargetType && hitPoint && docGroup) {
-        if (hitPoint.distanceTo(docGroup.position) <= 0.65) {
+        if (hitPoint.distanceTo(docGroup.position) <= 0.78) {
             hitTargetType = 'document';
-        } else if (hitPoint.distanceTo(dogModel.position) <= 0.85) {
+        } else if (hitPoint.distanceTo(dogModel.position) <= 1.0) {
             hitTargetType = 'dog';
         }
     }
@@ -691,18 +1253,26 @@ export function evaluateSuctionDartImpact(hitTargetType, hitPoint) {
 
     if (hitTargetType === 'dog' && dogState !== 'distracted_drink') {
         playDogAnimation(['Idle_HitReact_Right', 'Jump_ToIdle'], { fade: 0.1, loopOnce: true });
-        targetSpotIndex = pickNextRandomSpotIndex(currentSpotIndex);
-        enterState('alert_flee', 2.0);
+        startFleeToFreshBank(2.0, 2.2);
         showMission5Feedback('¡Casi! Espera a que deje el documento en la orilla y apunta al papel.', 'warn');
         return { result: 'hit_dog' };
+    }
+
+    if (hitTargetType === 'dog' && dogState === 'distracted_drink') {
+        if (hitPoint && docGroup && hitPoint.distanceTo(docGroup.position) <= 0.82) {
+            hitTargetType = 'document';
+        } else {
+            playDogAnimation(['Idle_HitReact_Right', 'Jump_ToIdle'], { fade: 0.1, loopOnce: true });
+            startFleeToFreshBank(1.9, 2.1);
+            showMission5Feedback('¡Rozaste al perro! Apunta un poco más hacia el papel en el suelo.', 'warn');
+            return { result: 'hit_dog' };
+        }
     }
 
     // Si disparó sin esperar a que esté distraído con el documento en la orilla -> 100 % rebote
     if (dogState !== 'distracted_drink') {
         playDogAnimation(['Idle_HitReact_Left', 'Jump_ToIdle'], { fade: 0.1, loopOnce: true });
-        targetSpotIndex = pickNextRandomSpotIndex(currentSpotIndex);
-        drinkWaitCooldown = 2.8;
-        enterState('alert_flee', 2.1);
+        startFleeToFreshBank(2.1, 2.2);
         showMission5Feedback('¡Está atento y en movimiento! Espera en sigilo a que suelte el documento en la orilla.', 'warn');
         return { result: 'bounced_alert' };
     }
@@ -722,13 +1292,73 @@ export function evaluateSuctionDartImpact(hitTargetType, hitPoint) {
 export function triggerWetEdgeDogReaction() {
     if (!dogModel) return;
     playDogAnimation(['Jump_ToIdle', 'Idle_HitReact_Left'], { fade: 0.1, loopOnce: true });
-    targetSpotIndex = pickNextRandomSpotIndex(currentSpotIndex);
-    drinkWaitCooldown = 3.0;
-    enterState('alert_flee', 2.2);
+    startFleeToFreshBank(1.8, 2.2);
+}
+
+function stepDogToward(goalX, goalZ, speed, dt, allowNearWater = false) {
+    const curX = dogModel.position.x;
+    const curZ = dogModel.position.z;
+
+    let steerGoalX = goalX;
+    let steerGoalZ = goalZ;
+    if (segmentCrossesBridgeApron(curX, curZ, goalX, goalZ, 5.4)) {
+        steerGoalX = BRIDGE_BYPASS_X;
+        steerGoalZ = BRIDGE_BYPASS_Z;
+    }
+
+    const dx = steerGoalX - curX;
+    const dz = steerGoalZ - curZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.001) return false;
+
+    const avoid = computeDogAvoidance(curX, curZ, allowNearWater ? 1.35 : 1.75);
+    let dirX = (dx / dist) + avoid.x * 0.9;
+    let dirZ = (dz / dist) + avoid.z * 0.9;
+    const dirLen = Math.hypot(dirX, dirZ) || 1;
+    dirX /= dirLen;
+    dirZ /= dirLen;
+
+    const step = Math.min(dist, speed * dt);
+    const tryAngles = [0, 0.55, -0.55, 1.05, -1.05, 1.55, -1.55];
+    let moved = false;
+    let chosenX = dirX;
+    let chosenZ = dirZ;
+
+    for (let i = 0; i < tryAngles.length; i++) {
+        const ang = tryAngles[i];
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const tx = dirX * ca - dirZ * sa;
+        const tz = dirX * sa + dirZ * ca;
+        const nx = Math.max(176.0, Math.min(SAFE_WORLD_MAX_X, curX + tx * step));
+        const nz = Math.max(146.0, Math.min(SAFE_WORLD_MAX_Z, curZ + tz * step));
+
+        if (!isWaterCollision(nx, nz) && !isPointNearBridge(nx, nz, 4.1) && !isPointBlockedForDog(nx, nz, 0.45, { allowNearWater })) {
+            dogModel.position.x = nx;
+            dogModel.position.z = nz;
+            dogModel.position.y = getHeightAt(nx, nz) + dogGroundOffset;
+            chosenX = tx;
+            chosenZ = tz;
+            moved = true;
+            break;
+        }
+    }
+
+    if (moved) {
+        const desiredYaw = Math.atan2(chosenX, chosenZ);
+        const diff = normalizeAngle(desiredYaw - dogModel.rotation.y);
+        dogModel.rotation.y += diff * Math.min(1, dt * 8.5);
+    }
+    return moved;
 }
 
 export function updateDogMission5System(delta) {
     if (!initialized || !dogModel) return;
+
+    if (!spotsValidatedWithCollidables && getNearbyCollidables(215, 175).length > 0) {
+        spotsValidatedWithCollidables = true;
+        buildBankAndMeadowSpots();
+    }
 
     const dt = Math.min(0.05, Math.max(0.001, delta || 0.016));
     const shouldBeActive = isMission5DogPhaseActive();
@@ -737,6 +1367,8 @@ export function updateDogMission5System(delta) {
         if (dogModel.visible) {
             dogModel.visible = false;
             if (docGroup) docGroup.visible = false;
+            if (docDropRingMesh) docDropRingMesh.visible = false;
+            if (dogContactShadow) dogContactShadow.visible = false;
             dogState = 'hidden';
         }
         return;
@@ -754,24 +1386,17 @@ export function updateDogMission5System(delta) {
 
     if (dogState === 'completed_away') {
         stateTimer -= dt;
-        const exitSpot = bankSpots[bankSpots.length - 1];
-        if (exitSpot) {
-            const tx = exitSpot.dryPos.x + 2.5;
-            const tz = exitSpot.dryPos.z + 2.5;
-            const dx = tx - dogModel.position.x;
-            const dz = tz - dogModel.position.z;
-            const d = Math.hypot(dx, dz);
-            if (d > 0.3) {
-                const step = Math.min(d, 5.2 * dt);
-                dogModel.position.x += (dx / d) * step;
-                dogModel.position.z += (dz / d) * step;
-                dogModel.position.y = getHeightAt(dogModel.position.x, dogModel.position.z) + dogGroundOffset;
-                dogModel.rotation.y = Math.atan2(dx, dz);
-            }
+        const exitX = 224.0;
+        const exitZ = 198.0;
+        if (Math.hypot(exitX - dogModel.position.x, exitZ - dogModel.position.z) > 0.6) {
+            stepDogToward(exitX, exitZ, 5.4, dt, false);
         }
         if (docGroup) docGroup.visible = false;
+        if (docDropRingMesh) docDropRingMesh.visible = false;
+        syncDogContactShadow();
         if (stateTimer <= 0) {
             dogModel.visible = false;
+            if (dogContactShadow) dogContactShadow.visible = false;
             dogState = 'hidden';
         }
         return;
@@ -798,71 +1423,94 @@ export function updateDogMission5System(delta) {
         (dogState === 'roam' || dogState === 'play_idle' || dogState === 'distracted_drink') &&
         playerDist < STEALTH_FLEE_RADIUS
     ) {
-        targetSpotIndex = pickNextRandomSpotIndex(currentSpotIndex);
-        drinkWaitCooldown = 3.0;
-        enterState('alert_flee', 2.2);
+        startFleeToFreshBank(1.9, 2.2);
         showMission5Feedback('¡Te has acercado demasiado! Mantén algo más de distancia en sigilo.', 'warn', 2800);
     }
 
     stateTimer -= dt;
 
     if (dogState === 'roam' || dogState === 'alert_flee') {
-        const spot = bankSpots[targetSpotIndex] || bankSpots[0];
-        const targetPos = getSpotTargetPos(spot);
-        if (targetPos) {
-            const dx = targetPos.x - dogModel.position.x;
-            const dz = targetPos.z - dogModel.position.z;
-            const dist = Math.hypot(dx, dz);
-            const speed = dogState === 'alert_flee' ? 5.6 : 2.9;
+        if (!activeWaypoint) {
+            assignNextRoamWaypoint();
+        }
+        if (activeWaypoint) {
+            const targetPos = activeWaypoint.type === 'bank'
+                ? (getSpotTargetPos(activeWaypoint.spot) || activeWaypoint.pos)
+                : activeWaypoint.pos;
+            const dist = Math.hypot(targetPos.x - dogModel.position.x, targetPos.z - dogModel.position.z);
+            const speed = dogState === 'alert_flee'
+                ? 5.8
+                : (activeWaypoint.type === 'meadow' ? 3.5 : 3.0);
 
-            if (dist > 0.35) {
-                const step = Math.min(dist, speed * dt);
-                dogModel.position.x += (dx / dist) * step;
-                dogModel.position.z += (dz / dist) * step;
-                dogModel.position.y = getHeightAt(dogModel.position.x, dogModel.position.z) + dogGroundOffset;
-                const desiredYaw = Math.atan2(dx, dz);
-                let diff = desiredYaw - dogModel.rotation.y;
-                while (diff > Math.PI) diff -= Math.PI * 2;
-                while (diff < -Math.PI) diff += Math.PI * 2;
-                dogModel.rotation.y += diff * Math.min(1, dt * 8.5);
+            if (dist > 0.55) {
+                const allowNearWater = activeWaypoint.type === 'bank' && dist < 2.4;
+                const prevX = dogModel.position.x;
+                const prevZ = dogModel.position.z;
+                const moved = stepDogToward(targetPos.x, targetPos.z, speed, dt, allowNearWater);
+                const movedDist = Math.hypot(dogModel.position.x - prevX, dogModel.position.z - prevZ);
+                if (!moved || movedDist < speed * dt * 0.25) {
+                    stuckTimer += dt;
+                } else {
+                    stuckTimer = Math.max(0, stuckTimer - dt * 1.5);
+                }
+                lastStuckDist = dist;
+
+                if (stuckTimer > 1.8) {
+                    stuckTimer = 0;
+                    assignNextRoamWaypoint();
+                }
+            } else if (activeWaypoint.type === 'meadow') {
+                // Pausa breve olfateando y jugando en la pradera con el papel en el hocico
+                activeWaypoint = null;
+                enterState('play_idle', 1.4 + Math.random() * 1.1);
             } else {
-                currentSpotIndex = targetSpotIndex;
-                // Al llegar a un punto de la orilla, orienta hacia el arroyo y decide beber si toca
-                const lookPt = spot.waterLook;
-                dogModel.rotation.y = Math.atan2(
-                    lookPt.x - dogModel.position.x,
-                    lookPt.z - dogModel.position.z
-                );
+                // Al llegar a un punto de la orilla, orienta hacia el arroyo y bebe soltando el papel
+                currentSpotIndex = activeWaypoint.index;
+                const lookPt = activeWaypoint.spot?.waterLook;
+                if (lookPt) {
+                    dogModel.rotation.y = Math.atan2(
+                        lookPt.x - dogModel.position.x,
+                        lookPt.z - dogModel.position.z
+                    );
+                }
+                activeWaypoint = null;
                 if (drinkWaitCooldown <= 0 || dogState === 'roam') {
-                    enterState('distracted_drink', 5.8 + Math.random() * 1.4);
+                    enterState('distracted_drink', 6.0 + Math.random() * 1.3);
                     drinkWaitCooldown = 6.5;
                 } else {
-                    enterState('play_idle', 1.6);
+                    enterState('play_idle', 1.4);
                 }
             }
         }
     } else if (dogState === 'play_idle') {
         if (stateTimer <= 0) {
-            if (drinkWaitCooldown <= 0 && Math.random() < 0.72) {
-                const spot = bankSpots[currentSpotIndex] || bankSpots[0];
-                if (spot) {
+            const curSpot = bankSpots[currentSpotIndex];
+            const curBankPos = getSpotTargetPos(curSpot);
+            const nearCurrentBank = curBankPos
+                ? Math.hypot(curBankPos.x - dogModel.position.x, curBankPos.z - dogModel.position.z) < 2.2
+                : false;
+
+            if (nearCurrentBank && meadowHopsRemaining === 0 && drinkWaitCooldown <= 0) {
+                if (curSpot?.waterLook) {
                     dogModel.rotation.y = Math.atan2(
-                        spot.waterLook.x - dogModel.position.x,
-                        spot.waterLook.z - dogModel.position.z
+                        curSpot.waterLook.x - dogModel.position.x,
+                        curSpot.waterLook.z - dogModel.position.z
                     );
                 }
-                enterState('distracted_drink', 5.8 + Math.random() * 1.2);
+                enterState('distracted_drink', 6.0 + Math.random() * 1.2);
                 drinkWaitCooldown = 6.5;
             } else {
-                targetSpotIndex = pickNextRandomSpotIndex(currentSpotIndex);
-                enterState('roam', 4.5);
+                assignNextRoamWaypoint();
+                enterState('roam', 6.0);
             }
         }
     } else if (dogState === 'distracted_drink') {
         if (stateTimer <= 0) {
-            targetSpotIndex = pickNextRandomSpotIndex(currentSpotIndex);
-            drinkWaitCooldown = 2.6;
-            enterState('roam', 4.5);
+            // Tras beber, sale a corretear 1-2 tramos por la pradera antes de volver a otra orilla
+            meadowHopsRemaining = meadowSpots.length > 0 ? (1 + Math.floor(Math.random() * 2)) : 0;
+            assignNextRoamWaypoint();
+            drinkWaitCooldown = 2.0;
+            enterState('roam', 6.0);
         }
     } else if (dogState === 'tug_of_war') {
         tugActionTimer += dt;
