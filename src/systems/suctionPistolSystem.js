@@ -2326,8 +2326,9 @@ export function initSuctionPistolSystem() {
         // Aislada exclusivamente al modo mira/zoom en PC; cámara normal y móvil quedan intactos.
         const sensScale = Math.max(0.20, Math.max(AIM_MIN_FOV, currentAimFov) / BASE_FOV);
         aimAx -= dx * 0.0022 * sensScale;
-        // Mismo eje vertical que la cámara normal del juego (playerCamera.js)
-        aimAy = Math.max(-0.55, Math.min(0.78, aimAy - dy * 0.0018 * sensScale));
+        // Eje vertical directo para la mira en zoom: subir ratón (dy < 0) sube la mira; bajar ratón (dy > 0) la baja.
+        // No afecta al eje Y normal de la cámara fuera del modo mira (playerCamera.js).
+        aimAy = Math.max(-0.55, Math.min(0.78, aimAy + dy * 0.0018 * sensScale));
     });
 
     window.addEventListener('mousedown', (e) => {
@@ -2379,8 +2380,8 @@ export function initSuctionPistolSystem() {
                     const dx = Math.max(-90, Math.min(90, t.clientX - mobileLastX));
                     const dy = Math.max(-90, Math.min(90, t.clientY - mobileLastY));
                     aimAx -= dx * 0.0085 * sensScale;
-                    // 7A: mismo eje vertical que la cámara normal del juego
-                    aimAy = Math.max(-0.55, Math.min(0.78, aimAy - dy * 0.0070 * sensScale));
+                    // Eje vertical directo para la mira en zoom: subir dedo (dy < 0) sube la mira; bajar dedo (dy > 0) la baja.
+                    aimAy = Math.max(-0.55, Math.min(0.78, aimAy + dy * 0.0070 * sensScale));
                 }
                 mobileAimTouchId = t.identifier;
                 mobileLastX = t.clientX;
