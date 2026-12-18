@@ -6,8 +6,8 @@
 
 export function buildMontyMission5IntroDialogue(isMobile = false) {
     const controlsPage = isMobile
-        ? 'El perro suele corretear y jugar por la pradera junto al arroyo antes de detenerse en algún punto de la orilla para beber y soltar el papel en el suelo. Cuando lo haga, toca el botón de apuntar para pasar a primera persona, desliza por el lado derecho para encuadrar, usa los botones − y + si necesitas hacer zoom y pulsa Disparar. Si la ventosa sella, mantén pulsado ese mismo botón para tirar dentro de la zona verde de la barra de tensión y suéltalo un instante cuando veas que el perro pega un tirón.'
-        : 'El perro suele corretear y jugar por la pradera junto al arroyo antes de detenerse en algún punto de la orilla para beber y soltar el papel en el suelo. Cuando lo haga, pulsa la tecla Q (o el botón de apuntar en pantalla) para pasar a primera persona, mueve el ratón para encuadrar, ajusta el zoom con la rueda (o con + / −) y dispara con clic izquierdo. Si la ventosa sella, mantén pulsado el clic izquierdo para recoger dentro de la zona verde de la barra de tensión y suelta un instante cuando veas que el perro pega un tirón.';
+        ? 'El perro suele corretear por la pradera junto al arroyo y suelta el papel en el suelo cuando se detiene a beber en la orilla —y, de vez en cuando, también al distraerse olfateando en algún claro de la pradera—. Cuando lo haga, toca el botón de apuntar para pasar a primera persona, desliza en pantalla para encuadrar, usa los botones − y + del zoom si lo necesitas y pulsa Disparar. Si la ventosa sella, mantén pulsado el botón Tirar para llevar la aguja a la zona verde y suéltalo un instante cuando veas que el perro pega un tirón.'
+        : 'El perro suele corretear por la pradera junto al arroyo y suelta el papel en el suelo cuando se detiene a beber en la orilla —y, de vez en cuando, también al distraerse olfateando en algún claro de la pradera—. Cuando lo haga, pulsa la tecla Q (o el botón de apuntar) para pasar a primera persona, gira la cámara manteniendo pulsado clic izquierdo y arrastrando, ajusta el zoom con la rueda (o con + / − / clic derecho) y dispara con la tecla Espacio. Si la ventosa sella, mantén pulsado Espacio para llevar la aguja a la zona verde y suelta un instante cuando el perro pegue un tirón.';
 
     return {
         speaker: 'Monty',
@@ -39,12 +39,12 @@ export function buildMontyMission5WaitingDialogue({
     }
 
     const progressLead = piecesCount > 0
-        ? `¡Buen avance! Ya llevas ${piecesCount} de 3 fragmentos en tu Inventario, así que sigue por esa misma orilla hasta completar el documento.`
+        ? `¡Buen avance! Ya llevas ${piecesCount} de 3 fragmentos en tu Inventario, así que sigue por la zona del arroyo y la pradera hasta completar el documento.`
         : 'Recuerda que el perro anda por la orilla opuesta del Gran Lago que queda a mi espalda, siguiendo el arroyo que baja desde las montañas en sentido contrario a donde está Señor Alto.';
 
     const controlsHint = isMobile
-        ? 'Equipa la Pistola de Ventosas desde el Inventario, espera en sigilo a que el perro pare en la orilla y suelte el papel, toca el botón de apuntar y dispara con el botón de acción. Si el papel se parte en trozos, no pasa nada: reúne los tres.'
-        : 'Equipa la Pistola de Ventosas desde el Inventario, espera en sigilo a que el perro pare en la orilla y suelte el papel, activa la mira con la tecla Q (o el botón de mira) y dispara con clic izquierdo. Si el papel se parte en trozos, no pasa nada: reúne los tres.';
+        ? 'Equipa la Pistola de Ventosas desde el Inventario, espera en sigilo a que el perro pare en la orilla o en la pradera y suelte el papel, toca el botón de apuntar y dispara. Si el papel se parte en trozos, no pasa nada: reúne los tres.'
+        : 'Equipa la Pistola de Ventosas desde el Inventario, espera en sigilo a que el perro pare en la orilla o en la pradera y suelte el papel, activa la mira con la tecla Q, gira arrastrando con clic izquierdo y dispara con Espacio. Si el papel se parte en trozos, no pasa nada: reúne los tres.';
 
     return {
         speaker: 'Monty',

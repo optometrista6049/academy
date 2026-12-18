@@ -314,7 +314,7 @@ function getMissionsList() {
                 title: "Recuperar los 3 fragmentos del documento",
                 desc: allPiecesRecovered
                     ? "Has recuperado los 3 fragmentos de la lámina sobre el astigmatismo junto al arroyo."
-                    : `Equipa la Pistola de Ventosas, acércate en sigilo al perro por la orilla del arroyo opuesta a Gran Lago y recupera los 3 fragmentos (${piecesRecovered}/3).`,
+                    : `Equipa la Pistola de Ventosas, acércate en sigilo al perro por la orilla del arroyo opuesta a Gran Lago y la pradera cercana para recuperar los 3 fragmentos (${piecesRecovered}/3).`,
                 status: allPiecesRecovered ? "completed" : "active",
                 icon: allPiecesRecovered ? "✅" : "⏳"
             }

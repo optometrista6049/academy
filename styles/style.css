@@ -1268,6 +1268,12 @@ linear-gradient(
 ===================================================== */
 body.in-dialogue #registryButton:not(.registry-spotlight),
 body.in-dialogue #registryBase:not(.registry-spotlight),
+body.suction-aim-active #registryButton:not(.registry-spotlight),
+body.suction-aim-active #registryBase:not(.registry-spotlight),
+body.suction-tug-active #registryButton:not(.registry-spotlight),
+body.suction-tug-active #registryBase:not(.registry-spotlight),
+body.suction-help-open #registryButton:not(.registry-spotlight),
+body.suction-help-open #registryBase:not(.registry-spotlight),
 .dialogue.active-dialogue ~ #registryButton:not(.registry-spotlight),
 .dialogue.active-dialogue ~ #registryBase:not(.registry-spotlight),
 .dialogue-stage-overlay.visible ~ #registryButton:not(.registry-spotlight),

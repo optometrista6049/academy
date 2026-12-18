@@ -30,6 +30,9 @@ import { isLocalEditorRuntime, isViteDevServerRuntime } from '../../config/devCo
 const DOC_TEXTURE_URL = 'assets/docs/m05_astigmatismo.jpg';
 const DOG_DESIRED_HEIGHT = 1.10;
 const STEALTH_FLEE_RADIUS = 6.5;
+const MEADOW_DROP_CHANCE = 0.38;
+const MEADOW_DROP_MIN_PLAYER_DIST = STEALTH_FLEE_RADIUS + 2.5;
+const MEADOW_DROP_MAX_PLAYER_DIST = 36.0;
 const SAFE_WORLD_MAX_X = WORLD_LIMIT - 6.0; // 227 m (margen limpio antes de montañas)
 const SAFE_WORLD_MAX_Z = WORLD_LIMIT - 9.0; // 224 m
 
@@ -80,9 +83,10 @@ let dogHitCollider = null;
 const bankSpots = [];
 const meadowSpots = [];
 let spotsValidatedWithCollidables = false;
-let dogState = 'hidden'; // 'hidden' | 'roam' | 'play_idle' | 'distracted_drink' | 'alert_flee' | 'tug_of_war' | 'completed_away'
+let dogState = 'hidden'; // 'hidden' | 'roam' | 'play_idle' | 'distracted_drink' | 'distracted_meadow' | 'alert_flee' | 'tug_of_war' | 'completed_away'
 let currentSpotIndex = 1;
 let lastMeadowIndex = -1;
+let lastDropWasMeadow = false;
 let activeWaypoint = null; // { type: 'bank' | 'meadow', index, pos, lookPos, spot }
 let meadowHopsRemaining = 0;
 let stateTimer = 0;
@@ -109,6 +113,10 @@ function normalizeAngle(rad) {
     while (a > Math.PI) a -= Math.PI * 2;
     while (a < -Math.PI) a += Math.PI * 2;
     return a;
+}
+
+function isDocumentDroppedState(state = dogState) {
+    return state === 'distracted_drink' || state === 'distracted_meadow';
 }
 
 function isPointBlockedForDog(x, z, extraRadius = 0.72, { allowNearWater = false } = {}) {
@@ -353,6 +361,32 @@ function pickNextMeadowWaypoint() {
         lookPos: null,
         spot: null
     };
+}
+
+function findClearMeadowDropYaw(dogX, dogZ, dogY, player) {
+    const baseYaw = player
+        ? Math.atan2(player.position.x - dogX, player.position.z - dogZ)
+        : (dogModel ? dogModel.rotation.y : 0);
+    const flip = Math.random() < 0.5 ? 1 : -1;
+    const offsets = [
+        Math.PI * 0.5 * flip,
+        -Math.PI * 0.5 * flip,
+        Math.PI * 0.35 * flip,
+        -Math.PI * 0.35 * flip,
+        Math.PI * 0.65 * flip,
+        -Math.PI * 0.65 * flip,
+        Math.PI * 0.2 * flip,
+        -Math.PI * 0.2 * flip
+    ];
+    for (let i = 0; i < offsets.length; i++) {
+        const yaw = normalizeAngle(baseYaw + offsets[i]);
+        const dx = dogX + Math.sin(yaw) * 0.92;
+        const dz = dogZ + Math.cos(yaw) * 0.92;
+        if (isPointBlockedForDog(dx, dz, 0.55) || isPointInRiverWater(dx, dz)) continue;
+        if (Math.abs(getHeightAt(dx, dz) - dogY) >= 0.32) continue;
+        return yaw;
+    }
+    return null;
 }
 
 function setBankWaypoint(spotIdx) {
@@ -770,7 +804,7 @@ function syncDocumentTransform(delta, elapsed) {
         );
     }
 
-    if (dogState === 'distracted_drink' || dogState === 'tug_of_war') {
+    if (isDocumentDroppedState() || dogState === 'tug_of_war') {
         const forwardX = Math.sin(dogModel.rotation.y);
         const forwardZ = Math.cos(dogModel.rotation.y);
         const offsetDist = dogState === 'tug_of_war' ? 0.96 : 0.92;
@@ -789,7 +823,7 @@ function syncDocumentTransform(delta, elapsed) {
         docGroup.rotation.set(0.16, dogModel.rotation.y + 0.28 + jitterRot, 0.04);
 
         if (docDropRingMesh) {
-            if (dogState === 'distracted_drink' && dogModel.visible) {
+            if (isDocumentDroppedState() && dogModel.visible) {
                 docDropRingMesh.visible = true;
                 docDropRingMesh.position.set(dx, groundY + 0.042, dz);
                 const breath = 1.0 + Math.sin(elapsed * 3.2) * 0.07;
@@ -854,6 +888,8 @@ function enterState(nextState, duration = 2.0) {
         playDogAnimation(animList, { fade: 0.25 });
     } else if (nextState === 'distracted_drink') {
         playDogAnimation(['Eating', 'Idle_2'], { fade: 0.25, timeScale: 0.92 });
+    } else if (nextState === 'distracted_meadow') {
+        playDogAnimation(['Idle_2_HeadLow', 'Idle_2', 'Idle'], { fade: 0.28, timeScale: 0.95 });
     } else if (nextState === 'alert_flee') {
         playDogAnimation(['Gallop', 'Gallop_Jump', 'Walk'], { fade: 0.14, timeScale: 1.25 });
     } else if (nextState === 'tug_of_war') {
@@ -863,34 +899,82 @@ function enterState(nextState, duration = 2.0) {
     }
 }
 
+export function hideMission5Feedback() {
+    if (noticeBannerTimer) {
+        clearTimeout(noticeBannerTimer);
+        noticeBannerTimer = null;
+    }
+    if (noticeBannerEl) {
+        noticeBannerEl.style.transition = 'none';
+        noticeBannerEl.style.opacity = '0';
+        noticeBannerEl.style.visibility = 'hidden';
+        noticeBannerEl.style.transform = 'translateX(-50%) translateY(-6px)';
+    }
+}
+
 export function showMission5Feedback(text, tone = 'info', durationMs = 3400) {
     if (!noticeBannerEl) {
         noticeBannerEl = document.createElement('div');
         noticeBannerEl.id = 'm05StatusToast';
         noticeBannerEl.style.cssText = [
             'position:fixed',
-            'top:78px',
+            'top:55px',
             'left:50%',
-            'transform:translateX(-50%) translateY(-8px)',
-            'max-width:min(560px, 90vw)',
-            'padding:11px 18px',
-            'border-radius:12px',
+            'transform:translateX(-50%) translateY(-6px)',
+            'width:max-content',
+            'max-width:min(820px, calc(100vw - 32px))',
+            'box-sizing:border-box',
+            'padding:5px 16px',
+            'border-radius:10px',
             'font-family:"Plus Jakarta Sans", system-ui, sans-serif',
-            'font-size:14px',
+            'font-size:12.5px',
             'font-weight:600',
-            'line-height:1.35',
+            'line-height:1.25',
             'text-align:center',
             'color:#f8fafc',
-            'background:rgba(15, 23, 42, 0.92)',
+            'background:rgba(15, 23, 42, 0.94)',
             'border:1px solid rgba(148, 163, 184, 0.35)',
-            'box-shadow:0 12px 28px rgba(2, 6, 23, 0.42)',
+            'box-shadow:0 8px 20px rgba(2, 6, 23, 0.46)',
             'pointer-events:none',
+            'visibility:hidden',
             'opacity:0',
-            'z-index:14900',
-            'transition:opacity 0.22s ease, transform 0.22s ease'
+            'z-index:14500',
+            'transition:opacity 0.16s ease, transform 0.16s ease'
         ].join(';');
+        noticeBannerEl.addEventListener('transitionend', () => {
+            if (noticeBannerEl && noticeBannerEl.style.opacity === '0') {
+                noticeBannerEl.style.visibility = 'hidden';
+            }
+        });
         document.body.appendChild(noticeBannerEl);
     }
+
+    const compactLandscape = typeof window !== 'undefined' && (window.innerHeight <= 500 || window.innerWidth <= 650);
+    let anchoredTop = '';
+    if (typeof document !== 'undefined') {
+        const batteryEl = document.querySelector('.robotBatteryHUD');
+        if (batteryEl) {
+            const rect = batteryEl.getBoundingClientRect();
+            if (rect.height > 0 && rect.bottom > 0 && window.getComputedStyle(batteryEl).display !== 'none') {
+                anchoredTop = `${Math.round(rect.bottom + (compactLandscape ? 4 : 5))}px`;
+            }
+        }
+    }
+    if (anchoredTop) {
+        noticeBannerEl.style.top = anchoredTop;
+    } else if (compactLandscape) {
+        noticeBannerEl.style.top = '10px';
+        noticeBannerEl.style.top = 'max(10px, env(safe-area-inset-top, 0px))';
+    } else {
+        noticeBannerEl.style.top = '14px';
+    }
+    noticeBannerEl.style.padding = compactLandscape ? '3px 12px' : '5px 16px';
+    noticeBannerEl.style.fontSize = compactLandscape ? '11px' : '12.5px';
+    noticeBannerEl.style.lineHeight = compactLandscape ? '1.2' : '1.25';
+    noticeBannerEl.style.borderRadius = compactLandscape ? '8px' : '10px';
+    noticeBannerEl.style.maxWidth = compactLandscape
+        ? 'min(780px, calc(100vw - 24px))'
+        : 'min(820px, calc(100vw - 32px))';
 
     const borders = {
         info: 'rgba(56, 189, 248, 0.6)',
@@ -900,6 +984,8 @@ export function showMission5Feedback(text, tone = 'info', durationMs = 3400) {
     };
     noticeBannerEl.style.borderColor = borders[tone] || borders.info;
     noticeBannerEl.textContent = text;
+    noticeBannerEl.style.transition = 'opacity 0.16s ease, transform 0.16s ease';
+    noticeBannerEl.style.visibility = 'visible';
     noticeBannerEl.style.opacity = '1';
     noticeBannerEl.style.transform = 'translateX(-50%) translateY(0)';
 
@@ -907,7 +993,7 @@ export function showMission5Feedback(text, tone = 'info', durationMs = 3400) {
     noticeBannerTimer = setTimeout(() => {
         if (noticeBannerEl) {
             noticeBannerEl.style.opacity = '0';
-            noticeBannerEl.style.transform = 'translateX(-50%) translateY(-8px)';
+            noticeBannerEl.style.transform = 'translateX(-50%) translateY(-6px)';
         }
     }, durationMs);
 }
@@ -1032,6 +1118,9 @@ function updateProceduralDogMotion(elapsed) {
 
     if (dogState === 'distracted_drink') {
         headPivot.rotation.x = 0.58 + Math.sin(elapsed * 5.2) * 0.08;
+    } else if (dogState === 'distracted_meadow') {
+        headPivot.rotation.x = 0.50 + Math.sin(elapsed * 3.6) * 0.06;
+        headPivot.rotation.y = Math.sin(elapsed * 2.1) * 0.08;
     } else if (dogState === 'tug_of_war') {
         headPivot.rotation.x = isDogCurrentlyTugging ? -0.18 : 0.14;
         headPivot.rotation.y = isDogCurrentlyTugging ? Math.sin(elapsed * 22) * 0.18 : 0;
@@ -1162,6 +1251,7 @@ export function syncDogMission5VisibilityAndPhase({ resetPosition = false } = {}
         }
         // Arranca junto a la orilla listo para beber pronto y mostrar la ventana de disparo
         meadowHopsRemaining = 0;
+        lastDropWasMeadow = false;
         activeWaypoint = null;
         drinkWaitCooldown = 0.8;
         stuckTimer = 0;
@@ -1186,6 +1276,10 @@ export function getMission5DocumentWorldPos(outVec = new THREE.Vector3()) {
 
 export function getMission5DogState() {
     return dogState;
+}
+
+export function isMission5DocumentReady() {
+    return isDocumentDroppedState();
 }
 
 export function setDogTugBurstActive(tugging) {
@@ -1251,14 +1345,14 @@ export function evaluateSuctionDartImpact(hitTargetType, hitPoint) {
         return { result: 'miss' };
     }
 
-    if (hitTargetType === 'dog' && dogState !== 'distracted_drink') {
+    if (hitTargetType === 'dog' && !isDocumentDroppedState()) {
         playDogAnimation(['Idle_HitReact_Right', 'Jump_ToIdle'], { fade: 0.1, loopOnce: true });
         startFleeToFreshBank(2.0, 2.2);
-        showMission5Feedback('¡Casi! Espera a que deje el documento en la orilla y apunta al papel.', 'warn');
+        showMission5Feedback('¡Casi! Espera a que deje el documento en el suelo y apunta al papel.', 'warn');
         return { result: 'hit_dog' };
     }
 
-    if (hitTargetType === 'dog' && dogState === 'distracted_drink') {
+    if (hitTargetType === 'dog' && isDocumentDroppedState()) {
         if (hitPoint && docGroup && hitPoint.distanceTo(docGroup.position) <= 0.82) {
             hitTargetType = 'document';
         } else {
@@ -1269,22 +1363,22 @@ export function evaluateSuctionDartImpact(hitTargetType, hitPoint) {
         }
     }
 
-    // Si disparó sin esperar a que esté distraído con el documento en la orilla -> 100 % rebote
-    if (dogState !== 'distracted_drink') {
+    // Si disparó sin esperar a que esté distraído con el documento en el suelo -> 100 % rebote
+    if (!isDocumentDroppedState()) {
         playDogAnimation(['Idle_HitReact_Left', 'Jump_ToIdle'], { fade: 0.1, loopOnce: true });
         startFleeToFreshBank(2.1, 2.2);
-        showMission5Feedback('¡Está atento y en movimiento! Espera en sigilo a que suelte el documento en la orilla.', 'warn');
+        showMission5Feedback('¡Está atento y en movimiento! Espera en sigilo a que suelte el documento en el suelo.', 'warn');
         return { result: 'bounced_alert' };
     }
 
-    // Encuentro 1: Fallo 100 % garantizado la primera vez que acierta sobre el borde mojado
-    if (!gameState.flags?.m05WetGrassFailed) {
+    // Encuentro 1: Fallo 100 % garantizado la primera vez que acierta sobre el borde mojado de la orilla
+    if (dogState === 'distracted_drink' && !gameState.flags?.m05WetGrassFailed) {
         gameState.flags.m05WetGrassFailed = true;
         saveGame();
         return { result: 'wet_edge_fail' };
     }
 
-    // En la orilla seca: sella y entra al tira y afloja
+    // En suelo seco (orilla seca o pradera): sella y entra al tira y afloja
     enterState('tug_of_war', 999);
     return { result: 'sealed' };
 }
@@ -1420,7 +1514,7 @@ export function updateDogMission5System(delta) {
 
     // Sigilo: si el jugador se acerca demasiado antes de pegar la ventosa
     if (
-        (dogState === 'roam' || dogState === 'play_idle' || dogState === 'distracted_drink') &&
+        (dogState === 'roam' || dogState === 'play_idle' || isDocumentDroppedState()) &&
         playerDist < STEALTH_FLEE_RADIUS
     ) {
         startFleeToFreshBank(1.9, 2.2);
@@ -1460,9 +1554,29 @@ export function updateDogMission5System(delta) {
                     assignNextRoamWaypoint();
                 }
             } else if (activeWaypoint.type === 'meadow') {
-                // Pausa breve olfateando y jugando en la pradera con el papel en el hocico
+                // Pausa en la pradera: tras el primer fallo por humedad, a veces suelta el papel para olfatear
                 activeWaypoint = null;
-                enterState('play_idle', 1.4 + Math.random() * 1.1);
+                const canDropInMeadow =
+                    Boolean(gameState.flags?.m05WetGrassFailed) &&
+                    !lastDropWasMeadow &&
+                    drinkWaitCooldown <= 0 &&
+                    playerDist >= MEADOW_DROP_MIN_PLAYER_DIST &&
+                    playerDist <= MEADOW_DROP_MAX_PLAYER_DIST &&
+                    Math.random() < MEADOW_DROP_CHANCE;
+                if (canDropInMeadow) {
+                    const dogY = getHeightAt(dogModel.position.x, dogModel.position.z);
+                    const clearYaw = findClearMeadowDropYaw(dogModel.position.x, dogModel.position.z, dogY, player);
+                    if (clearYaw !== null) {
+                        dogModel.rotation.y = clearYaw;
+                        lastDropWasMeadow = true;
+                        drinkWaitCooldown = 6.5;
+                        enterState('distracted_meadow', 5.8 + Math.random() * 0.7);
+                    } else {
+                        enterState('play_idle', 1.4 + Math.random() * 1.1);
+                    }
+                } else {
+                    enterState('play_idle', 1.4 + Math.random() * 1.1);
+                }
             } else {
                 // Al llegar a un punto de la orilla, orienta hacia el arroyo y bebe soltando el papel
                 currentSpotIndex = activeWaypoint.index;
@@ -1475,6 +1589,7 @@ export function updateDogMission5System(delta) {
                 }
                 activeWaypoint = null;
                 if (drinkWaitCooldown <= 0 || dogState === 'roam') {
+                    lastDropWasMeadow = false;
                     enterState('distracted_drink', 6.0 + Math.random() * 1.3);
                     drinkWaitCooldown = 6.5;
                 } else {
@@ -1497,6 +1612,7 @@ export function updateDogMission5System(delta) {
                         curSpot.waterLook.z - dogModel.position.z
                     );
                 }
+                lastDropWasMeadow = false;
                 enterState('distracted_drink', 6.0 + Math.random() * 1.2);
                 drinkWaitCooldown = 6.5;
             } else {
@@ -1508,6 +1624,14 @@ export function updateDogMission5System(delta) {
         if (stateTimer <= 0) {
             // Tras beber, sale a corretear 1-2 tramos por la pradera antes de volver a otra orilla
             meadowHopsRemaining = meadowSpots.length > 0 ? (1 + Math.floor(Math.random() * 2)) : 0;
+            assignNextRoamWaypoint();
+            drinkWaitCooldown = 2.0;
+            enterState('roam', 6.0);
+        }
+    } else if (dogState === 'distracted_meadow') {
+        if (stateTimer <= 0) {
+            // Tras soltarlo en la pradera, vuelve hacia la orilla para alternar escenarios
+            meadowHopsRemaining = 0;
             assignNextRoamWaypoint();
             drinkWaitCooldown = 2.0;
             enterState('roam', 6.0);

@@ -394,7 +394,7 @@ export const registryCatalog = {
         title: "Fragmento 1/3: Esquema de astigmatismo",
 
         description:
-            "Primer tercio superior de la lámina sobre el astigmatismo, recuperado en un tira y afloja junto a la orilla del arroyo. Reúne los 3 fragmentos para que Telerón pueda restaurar el documento completo.",
+            "Primer tercio superior de la lámina sobre el astigmatismo, recuperado en un tira y afloja junto al arroyo y la pradera. Reúne los 3 fragmentos para que Telerón pueda restaurar el documento completo.",
 
         thumbnail:
             "assets/registry/inventory/docPiece1.svg",
@@ -438,7 +438,7 @@ export const registryCatalog = {
         title: "Fragmento 3/3: Esquema de astigmatismo",
 
         description:
-            "Último tercio de la lámina sobre el astigmatismo, recuperado cerca del nacimiento del arroyo. Ya tienes los 3 fragmentos: llévaselos a Telerón para restaurar el documento completo.",
+            "Último tercio de la lámina sobre el astigmatismo, recuperado junto al arroyo y la pradera. Ya tienes los 3 fragmentos: llévaselos a Telerón para restaurar el documento completo.",
 
         thumbnail:
             "assets/registry/inventory/docPiece3.svg",
