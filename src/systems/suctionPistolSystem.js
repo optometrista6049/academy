@@ -45,6 +45,8 @@ import {
     evaluateSuctionDartImpact,
     triggerWetEdgeDogReaction,
     setDogTugBurstActive,
+    setDogTugState,
+    getMission5DocumentTexture,
     triggerDogStartleAfterTugFail,
     triggerDogFleeAfterPieceRecovered,
     showMission5Feedback,
@@ -89,7 +91,7 @@ let tetherLine = null;
 let cachedEquippedMesh = null;
 let cachedLoadedDart = null;
 let cachedMuzzleAnchor = null;
-let dartState = 'idle'; // 'idle' | 'flying' | 'wet_stick' | 'tethered' | 'bouncing'
+let dartState = 'idle'; // 'idle' | 'flying' | 'wet_stick' | 'tethered' | 'reeling' | 'bouncing'
 let dartPos = new THREE.Vector3();
 let dartStartPos = new THREE.Vector3();
 let dartTargetPos = new THREE.Vector3();
@@ -98,6 +100,20 @@ let dartFlightProgress = 0;
 let dartFlightDuration = 0.25;
 let dartHitType = null;
 let dartTimer = 0;
+
+// Rebobinado visual del fragmento de documento pegado a la ventosa (3A)
+const REEL_DURATION = 0.68;
+const DOC_REEL_TEXTURE_URL = 'assets/docs/m05_astigmatismo.jpg';
+const TEAR_SCRAP_COUNT = 6;
+let reelingPieceMesh = null;
+let reelingPieceBaseU = null;
+let reelingPieceFallbackTex = null;
+let reelingPieceFallbackLoading = false;
+const tearScrapParticles = [];
+let reelProgress = 0;
+const reelStartPos = new THREE.Vector3();
+let pendingRecoveryBanner = null;
+let pendingExitAimAfterReel = false;
 
 // Estado del tira y afloja (Opción Pesca A)
 let tugActive = false;
@@ -240,6 +256,10 @@ function playSuccessSfx() {
     playTone(523, 784, 0.22, 'triangle', 0.16);
 }
 
+function playReelSfx() {
+    playTone(340, 880, 0.24, 'sine', 0.09);
+}
+
 // ======================================================
 // MALLA DEL DARDO Y CUERDA TENSADA
 // ======================================================
@@ -281,6 +301,151 @@ function ensureProjectileVisuals() {
         tetherLine.frustumCulled = false;
         tetherLine.visible = false;
         scene.add(tetherLine);
+    }
+
+    if (!reelingPieceMesh) {
+        const pieceGeo = new THREE.PlaneGeometry(0.30, 0.52, 4, 4);
+        const pos = pieceGeo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+            const px = pos.getX(i);
+            const py = pos.getY(i);
+            pos.setZ(i, Math.cos((px / 0.15) * Math.PI * 0.5) * 0.02 + Math.sin((py / 0.26) * Math.PI) * 0.014);
+        }
+        pieceGeo.computeVertexNormals();
+        const uv = pieceGeo.attributes.uv;
+        reelingPieceBaseU = new Float32Array(uv.count);
+        for (let i = 0; i < uv.count; i++) {
+            reelingPieceBaseU[i] = uv.getX(i);
+        }
+        const pieceMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            roughness: 0.62,
+            metalness: 0.02,
+            emissive: 0xffffff,
+            emissiveIntensity: 0.22,
+            side: THREE.DoubleSide
+        });
+        reelingPieceMesh = new THREE.Mesh(pieceGeo, pieceMat);
+        reelingPieceMesh.name = 'M05ReelingDocPiece';
+        reelingPieceMesh.frustumCulled = false;
+        reelingPieceMesh.visible = false;
+        scene.add(reelingPieceMesh);
+    }
+
+    if (tearScrapParticles.length === 0) {
+        const scrapGeo = new THREE.PlaneGeometry(0.055, 0.042);
+        const scrapMat = new THREE.MeshStandardMaterial({
+            color: 0xf8fafc,
+            roughness: 0.72,
+            metalness: 0.0,
+            side: THREE.DoubleSide
+        });
+        for (let i = 0; i < TEAR_SCRAP_COUNT; i++) {
+            const mesh = new THREE.Mesh(scrapGeo, scrapMat);
+            mesh.visible = false;
+            mesh.frustumCulled = false;
+            scene.add(mesh);
+            tearScrapParticles.push({
+                mesh,
+                vel: new THREE.Vector3(),
+                rotVel: new THREE.Vector3(),
+                life: 0,
+                maxLife: 0.55
+            });
+        }
+    }
+}
+
+function syncReelingPieceVisual(pieceNum) {
+    if (!reelingPieceMesh) return;
+    const mat = reelingPieceMesh.material;
+    const sharedTex = getMission5DocumentTexture();
+    if (sharedTex && mat.map !== sharedTex) {
+        mat.map = sharedTex;
+        mat.emissiveMap = sharedTex;
+        mat.needsUpdate = true;
+    } else if (!mat.map && reelingPieceFallbackTex) {
+        mat.map = reelingPieceFallbackTex;
+        mat.emissiveMap = reelingPieceFallbackTex;
+        mat.needsUpdate = true;
+    } else if (!mat.map && !reelingPieceFallbackLoading) {
+        reelingPieceFallbackLoading = true;
+        const url = resolveVersionedAssetUrl(DOC_REEL_TEXTURE_URL) || DOC_REEL_TEXTURE_URL;
+        new THREE.TextureLoader().load(url, (tex) => {
+            tex.encoding = THREE.LinearEncoding;
+            tex.needsUpdate = true;
+            reelingPieceFallbackTex = tex;
+            if (reelingPieceMesh && !reelingPieceMesh.material.map) {
+                reelingPieceMesh.material.map = tex;
+                reelingPieceMesh.material.emissiveMap = tex;
+                reelingPieceMesh.material.needsUpdate = true;
+            }
+        });
+    }
+
+    if (reelingPieceBaseU) {
+        const idx = Math.max(0, Math.min(2, (pieceNum || 1) - 1));
+        const uMin = idx / 3;
+        const uSpan = 1 / 3;
+        const uv = reelingPieceMesh.geometry.attributes.uv;
+        for (let i = 0; i < uv.count; i++) {
+            uv.setX(i, uMin + reelingPieceBaseU[i] * uSpan);
+        }
+        uv.needsUpdate = true;
+    }
+}
+
+function spawnTearScraps(origin) {
+    for (let i = 0; i < tearScrapParticles.length; i++) {
+        const p = tearScrapParticles[i];
+        p.mesh.position.copy(origin);
+        p.mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+        p.mesh.scale.setScalar(0.75 + Math.random() * 0.6);
+        p.mesh.visible = true;
+        p.vel.set(
+            (Math.random() - 0.5) * 3.4,
+            1.3 + Math.random() * 1.7,
+            (Math.random() - 0.5) * 3.4
+        );
+        p.rotVel.set(
+            (Math.random() - 0.5) * 14,
+            (Math.random() - 0.5) * 14,
+            (Math.random() - 0.5) * 14
+        );
+        p.maxLife = 0.45 + Math.random() * 0.18;
+        p.life = p.maxLife;
+    }
+}
+
+function updateTearScraps(dt) {
+    for (let i = 0; i < tearScrapParticles.length; i++) {
+        const p = tearScrapParticles[i];
+        if (p.life <= 0) continue;
+        p.life -= dt;
+        if (p.life <= 0) {
+            p.mesh.visible = false;
+            continue;
+        }
+        p.vel.y -= 6.8 * dt;
+        p.mesh.position.addScaledVector(p.vel, dt);
+        p.mesh.rotation.x += p.rotVel.x * dt;
+        p.mesh.rotation.y += p.rotVel.y * dt;
+        p.mesh.rotation.z += p.rotVel.z * dt;
+        const fade = p.life / p.maxLife;
+        p.mesh.scale.setScalar(Math.max(0.15, fade));
+    }
+}
+
+function flushPendingRecoveryBanner({ skipExitToggle = false } = {}) {
+    if (pendingRecoveryBanner) {
+        const payload = pendingRecoveryBanner;
+        pendingRecoveryBanner = null;
+        showItemObtainedBanner(payload);
+    }
+    const shouldExit = pendingExitAimAfterReel && !skipExitToggle;
+    pendingExitAimAfterReel = false;
+    if (shouldExit && aimActive) {
+        toggleSuctionAimMode(false);
     }
 }
 
@@ -1907,7 +2072,7 @@ export function toggleSuctionAimMode(force = null) {
             }
 
             if (!helpModalOpen) {
-                const posAlpha = 1 - Math.exp(-20 * dt);
+                const posAlpha = 1 - Math.exp(-30 * dt);
                 smoothCamPos.lerp(_tmpDesiredCam, posAlpha);
             }
 
@@ -1939,6 +2104,13 @@ export function toggleSuctionAimMode(force = null) {
         tugPullHeld = false;
         if (tugActive) {
             abortTugOfWar('Has salido de la mira y la ventosa se ha destensado.');
+        }
+        if (dartState === 'reeling') {
+            dartState = 'idle';
+            if (dartMesh) dartMesh.visible = false;
+            if (reelingPieceMesh) reelingPieceMesh.visible = false;
+            if (tetherLine) tetherLine.visible = false;
+            flushPendingRecoveryBanner({ skipExitToggle: true });
         }
         if (document.pointerLockElement === renderer?.domElement) {
             try { document.exitPointerLock(); } catch {}
@@ -2025,7 +2197,7 @@ function startTugOfWar() {
     tugPullHeld = false;
     tugPhase = 'calm';
     tugPhaseTimer = pieces >= 2 ? 1.45 : 1.85;
-    setDogTugBurstActive(false);
+    setDogTugState({ phase: tugPhase, progress: 0, pulling: false, grace: true });
     hideMission5Feedback();
     playPlopSfx();
     applyResponsiveHudLayout(true);
@@ -2039,8 +2211,10 @@ function abortTugOfWar(reason) {
     fireBtnPressed = false;
     dartState = 'idle';
     if (dartMesh) dartMesh.visible = false;
+    if (reelingPieceMesh) reelingPieceMesh.visible = false;
     if (tetherLine) tetherLine.visible = false;
     if (tugPanelEl) tugPanelEl.style.display = 'none';
+    setDogTugState({ phase: 'calm', progress: 0, pulling: false, grace: false });
     playPlopSfx();
     applyResponsiveHudLayout(true);
     syncBodyHudClasses();
@@ -2052,14 +2226,12 @@ function completePieceRecovery(isTornClimax = false) {
     tugGraceTimer = 0;
     tugPullHeld = false;
     fireBtnPressed = false;
-    dartState = 'idle';
-    if (dartMesh) dartMesh.visible = false;
-    if (tetherLine) tetherLine.visible = false;
     if (tugPanelEl) tugPanelEl.style.display = 'none';
     applyResponsiveHudLayout(true);
     syncBodyHudClasses();
     hideMission5Feedback();
 
+    // Consolidar progreso inmediatamente para no perder el fragmento si el jugador sale de la mira
     const prevPieces = getRecoveredPiecesCount();
     const nextPieces = Math.min(3, prevPieces + 1);
     const pieceIds = ['astigmatismPiece1', 'astigmatismPiece2', 'astigmatismPiece3'];
@@ -2072,15 +2244,16 @@ function completePieceRecovery(isTornClimax = false) {
 
     gameState.flags.m05PiecesRecovered = nextPieces;
     addInventoryItem(itemId);
+    if (nextPieces >= 3) {
+        completeObjective('recoverAstigmatismPieces');
+    }
 
     if (isTornClimax) {
         playTearSfx();
     } else {
         playSuccessSfx();
-        if (nextPieces >= 3) {
-            completeObjective('recoverAstigmatismPieces');
-        }
     }
+    playReelSfx();
 
     const bannerSubtitle = isTornClimax
         ? '¡CRACK! El papel se rasgó, pero rescataste el 1.er trozo'
@@ -2088,20 +2261,39 @@ function completePieceRecovery(isTornClimax = false) {
             ? 'Ya tienes los 3 trozos · Llévaselos a Telerón'
             : 'Guardado en tu Inventario · Sigue al perro por el arroyo y la pradera');
 
-    showItemObtainedBanner({
+    pendingRecoveryBanner = {
         title: `¡Fragmento ${nextPieces}/3 Recuperado!`,
         itemName: `Fragmento ${nextPieces}/3: Esquema de astigmatismo`,
         subtitle: bannerSubtitle,
         thumbnail: thumbPaths[nextPieces - 1]
-    });
+    };
+    pendingExitAimAfterReel = nextPieces >= 3;
+
+    // Lanzar rebobinado visual del trozo pegado a la ventosa
+    ensureProjectileVisuals();
+    getMission5DocumentWorldPos(_tmpDocPos);
+    reelStartPos.copy(dartMesh && dartMesh.visible ? dartMesh.position : _tmpDocPos);
+    dartPos.copy(reelStartPos);
+    reelProgress = 0;
+    dartState = 'reeling';
+    syncReelingPieceVisual(nextPieces);
+    if (reelingPieceMesh) {
+        reelingPieceMesh.position.copy(reelStartPos);
+        reelingPieceMesh.scale.setScalar(1.0);
+        reelingPieceMesh.visible = true;
+    }
+    if (dartMesh) dartMesh.visible = true;
+    if (tetherLine) {
+        tetherLine.visible = true;
+        updateTetherVisual(reelStartPos);
+    }
+    if (nextPieces < 3) {
+        spawnTearScraps(reelStartPos);
+    }
 
     triggerDogFleeAfterPieceRecovered(nextPieces);
     updateDiaryContent();
     saveGame();
-
-    if (nextPieces >= 3 && aimActive) {
-        toggleSuctionAimMode(false);
-    }
 }
 
 function updateTugOfWar(delta) {
@@ -2111,11 +2303,17 @@ function updateTugOfWar(delta) {
     const isFinalPiece = pieces >= 2;
     const mobile = isMobileDevice();
 
-    // Mantener dardo unido al documento en el suelo
+    // Mantener dardo unido al extremo exterior del documento
     getMission5DocumentWorldPos(_tmpDocPos);
     if (dartMesh) {
         dartMesh.position.copy(_tmpDocPos);
-        dartMesh.position.y += 0.04;
+        dartMesh.position.y += 0.03;
+        getPistolMuzzleWorldPos(_tmpMuzzle);
+        _tmpProbe.copy(_tmpDocPos).sub(_tmpMuzzle);
+        if (_tmpProbe.lengthSq() > 0.001) {
+            _tmpProbe.normalize().add(_tmpDocPos);
+            dartMesh.lookAt(_tmpProbe);
+        }
     }
     updateTetherVisual(_tmpDocPos);
 
@@ -2126,6 +2324,7 @@ function updateTugOfWar(delta) {
         } else {
             tugGraceTimer = Math.max(0, tugGraceTimer - delta);
             tugNeedle = 50;
+            setDogTugState({ phase: 'calm', progress: tugProgress, pulling: false, grace: true });
             if (tugPanelEl) {
                 tugPanelEl.style.display = 'flex';
                 tugPanelEl.style.borderColor = '#38bdf8';
@@ -2193,6 +2392,8 @@ function updateTugOfWar(delta) {
         completePieceRecovery(false);
         return;
     }
+
+    setDogTugState({ phase: tugPhase, progress: tugProgress, pulling: tugPullHeld, grace: false });
 
     // Actualizar HUD de pesca (solo visual)
     if (tugPanelEl) {
@@ -2446,6 +2647,13 @@ export function updateSuctionPistolSystem(delta) {
     } else if (!aimActive) {
         setPlayerVisibleSafe(true);
         restoreBaseFovIfOwned();
+        if ((!equipped || otherBlocked) && dartState === 'reeling') {
+            dartState = 'idle';
+            if (dartMesh) dartMesh.visible = false;
+            if (reelingPieceMesh) reelingPieceMesh.visible = false;
+            if (tetherLine) tetherLine.visible = false;
+            flushPendingRecoveryBanner({ skipExitToggle: true });
+        }
     }
 
     syncLoadedDartVisibility();
@@ -2532,7 +2740,7 @@ export function updateSuctionPistolSystem(delta) {
         }
 
         if (reticleEl) {
-            if (aimActive && !otherBlocked && !helpModalOpen && !tugActive) {
+            if (aimActive && !otherBlocked && !helpModalOpen && !tugActive && dartState !== 'reeling') {
                 reticleEl.style.display = 'flex';
             } else {
                 reticleEl.style.display = 'none';
@@ -2543,6 +2751,8 @@ export function updateSuctionPistolSystem(delta) {
 
     // Pausar proyectiles y barra de tira y afloja mientras está abierto el modal de instrucciones
     if (helpModalOpen) return;
+
+    updateTearScraps(dt);
 
     // Actualizar proyectil de ventosa en vuelo
     if (dartState === 'flying') {
@@ -2610,5 +2820,43 @@ export function updateSuctionPistolSystem(delta) {
         }
     } else if (dartState === 'tethered') {
         updateTugOfWar(dt);
+    } else if (dartState === 'reeling') {
+        reelProgress = Math.min(1, reelProgress + dt / REEL_DURATION);
+        const eased = reelProgress < 0.5
+            ? 2 * reelProgress * reelProgress
+            : 1 - Math.pow(-2 * reelProgress + 2, 2) / 2;
+        getPistolMuzzleWorldPos(_tmpMuzzle);
+        dartPos.lerpVectors(reelStartPos, _tmpMuzzle, eased);
+        dartPos.y += Math.sin(reelProgress * Math.PI) * 0.45;
+
+        if (dartMesh) {
+            dartMesh.position.copy(dartPos);
+            dartMesh.lookAt(reelStartPos);
+            dartMesh.visible = true;
+        }
+        if (reelingPieceMesh) {
+            reelingPieceMesh.position.copy(dartPos);
+            reelingPieceMesh.position.y -= 0.02;
+            reelingPieceMesh.rotation.set(
+                reelProgress * 5.2 + 0.4,
+                reelProgress * 7.8,
+                Math.sin(reelProgress * 18.0) * 0.45
+            );
+            const shrink = reelProgress > 0.78
+                ? Math.max(0.18, 1 - ((reelProgress - 0.78) / 0.22) * 0.82)
+                : 1.0;
+            reelingPieceMesh.scale.setScalar(shrink);
+            reelingPieceMesh.visible = true;
+        }
+        updateTetherVisual(dartPos);
+
+        if (reelProgress >= 1) {
+            dartState = 'idle';
+            if (dartMesh) dartMesh.visible = false;
+            if (reelingPieceMesh) reelingPieceMesh.visible = false;
+            if (tetherLine) tetherLine.visible = false;
+            syncLoadedDartVisibility();
+            flushPendingRecoveryBanner();
+        }
     }
 }

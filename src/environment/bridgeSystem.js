@@ -386,6 +386,27 @@ export function isPointNearBridge(px, pz, safeDistance = 3.0) {
     return false;
 }
 
+/**
+ * Devuelve la geometría preprocesada de todos los puentes para navegación y cruce de NPCs.
+ */
+export function getBridgeCrossings() {
+    if (activeBridges.length === 0) initBridges();
+    return activeBridges.map((b) => ({
+        id: b.id,
+        startX: b.startX,
+        startZ: b.startZ,
+        startY: b.startY,
+        endX: b.endX,
+        endZ: b.endZ,
+        endY: b.endY,
+        width: b.width,
+        halfWidth: b.halfWidth,
+        length: b.length,
+        dirX: b.dirX,
+        dirZ: b.dirZ
+    }));
+}
+
 // =========================================================================
 // EFECTOS HIDRODINÁMICOS EN PILARES SUMERGIDOS (ONDAS DE CHOQUE Y SALPICADURAS)
 // =========================================================================

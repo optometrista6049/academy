@@ -228,6 +228,10 @@ import {
     isMuebleCinematicActive
 } from '../cinematics/muebleCinematic.js';
 
+import {
+    syncDogMission5VisibilityAndPhase
+} from '../entities/animals/dogMission5System.js';
+
 import { updateDiaryContent }
 from '../ui/registry/modules/diaryModule.js';
 
@@ -1081,6 +1085,7 @@ export function tryInteraction(){
                             z: runtimeState.player ? runtimeState.player.position.z : gameState.player.z
                         }
                     });
+                    syncDogMission5VisibilityAndPhase({ resetPosition: true });
                     saveGame();
                 };
 
@@ -1143,6 +1148,7 @@ export function tryInteraction(){
                             z: runtimeState.player ? runtimeState.player.position.z : gameState.player.z
                         }
                     });
+                    syncDogMission5VisibilityAndPhase({ resetPosition: false });
                     saveGame();
                 };
 

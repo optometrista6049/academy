@@ -82,40 +82,54 @@ if(isInputLocked()){
     _move.set(0, 0, 0);
 
     const keys = runtimeState.keys;
+    let fwdInput = 0;
+    let rightInput = 0;
 
     // teclado
-    if(keys.w) _move.add(_forward);
-    if(keys.s) _move.addScaledVector(_forward, -1);
-    if(keys.a) _move.addScaledVector(_right, -1);
-    if(keys.d) _move.add(_right);
+    if (keys.w) fwdInput += 1;
+    if (keys.s) fwdInput -= 1;
+    if (keys.a) rightInput -= 1;
+    if (keys.d) rightInput += 1;
 
     // joystick móvil
     const joy = getJoystickInput();
 
-    if(joy.active){
-        _move.addScaledVector(_forward, joy.y);
-        _move.addScaledVector(_right, joy.x);
+    if (joy.active) {
+        fwdInput += joy.y;
+        rightInput += joy.x;
     }
 
     // =========================
     // SIN MOVIMIENTO
     // =========================
 
-    if(_move.lengthSq() <= 0.000001){
-
+    const inputLenSq = fwdInput * fwdInput + rightInput * rightInput;
+    if (inputLenSq <= 0.000001) {
         return false;
-
     }
 
     // =========================
     // VELOCIDAD
     // =========================
 
-    _move.normalize();
+    const invLen = 1 / Math.sqrt(inputLenSq);
+    const normFwd = fwdInput * invLen;
+    const normRight = rightInput * invLen;
 
-    const moveSpeed = isSuctionAimingActive() ? 2.6 : 6;
-    const totalDistance = moveSpeed * delta;
-    _move.multiplyScalar(totalDistance);
+    let totalDistance = 0;
+    if (isSuctionAimingActive()) {
+        // En modo apuntar: 4.6 m/s adelante/atrás y 3.8 m/s lateral (elipse suave en diagonal)
+        const vz = normFwd * 4.6;
+        const vx = normRight * 3.8;
+        totalDistance = Math.hypot(vx, vz) * delta;
+        _move.addScaledVector(_forward, vz * delta);
+        _move.addScaledVector(_right, vx * delta);
+    } else {
+        const moveSpeed = 6;
+        totalDistance = moveSpeed * delta;
+        _move.addScaledVector(_forward, normFwd * totalDistance);
+        _move.addScaledVector(_right, normRight * totalDistance);
+    }
 
     // =========================
     // ROTACION

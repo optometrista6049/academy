@@ -14,9 +14,22 @@ import { WORLD_LIMIT } from '../../core/config.js';
 import { loadModel } from '../../systems/modelLoader.js';
 import { getHeightAt } from '../../terrain/terrainHeight.js';
 import { riverSpline, isPointInRiverWater } from '../../terrain/riverPath.js';
-import { isPointNearBridge } from '../../environment/bridgeSystem.js';
-import { isWaterCollision } from '../collisions.js';
+import {
+    getBridgeHeight,
+    isPointNearBridge
+} from '../../environment/bridgeSystem.js';
+import { isWaterCollision, collide } from '../collisions.js';
 import { getNearbyCollidables } from '../../systems/chunkSystem.js';
+import {
+    isInDogExclusionZone,
+    buildDogWorldRoamGraph,
+    isDogWorldRoamGraphReady,
+    getDogRoamNodeById,
+    getInitialDogSpawnNode,
+    findNearestDogRoamNode,
+    pickRandomDogRoamTarget,
+    findDogRoamPath
+} from './dogWorldRoamGraph.js';
 import { gameState } from '../../state/gameState.js';
 import { runtimeState } from '../../state/runtimeState.js';
 import {
@@ -71,6 +84,7 @@ const dogActions = {};
 let headBone = null;
 let snoutTipNode = null;
 let neckBone = null;
+let torsoBone = null;
 let proceduralDogRig = null;
 let dogContactShadow = null;
 
@@ -83,7 +97,9 @@ let dogHitCollider = null;
 const bankSpots = [];
 const meadowSpots = [];
 let spotsValidatedWithCollidables = false;
-let dogState = 'hidden'; // 'hidden' | 'roam' | 'play_idle' | 'distracted_drink' | 'distracted_meadow' | 'alert_flee' | 'tug_of_war' | 'completed_away'
+let dogState = 'hidden'; // 'hidden' | 'free_roam' | 'free_idle' | 'crossing_bridge' | 'roam' | 'play_idle' | 'distracted_drink' | 'distracted_meadow' | 'alert_flee' | 'tug_of_war' | 'post_tug_recover' | 'pickup_doc'
+let lastLifecyclePhase = ''; // 'free_initial' | 'm5_prelude' | 'm5_active' | 'free_post'
+let preludeNoticeShown = false;
 let currentSpotIndex = 1;
 let lastMeadowIndex = -1;
 let lastDropWasMeadow = false;
@@ -99,14 +115,86 @@ let initialized = false;
 let noticeBannerEl = null;
 let noticeBannerTimer = null;
 
+// Estado detallado del forcejeo híbrido (2A)
+const TUG_POUNCE_DURATION = 0.36;
+let tugElapsed = 0;
+let tugClamped = false;
+let tugPhaseName = 'calm'; // 'calm' | 'warn' | 'yank'
+let tugProgressVal = 0; // 0..100
+let tugPlayerPulling = false;
+let tugInGrace = true;
+let tugSmoothedOffset = 0;
+const tugAnchorPos = new THREE.Vector3();
+const tugDocOriginPos = new THREE.Vector3();
+const tugPullDir = new THREE.Vector3(0, 0, 1);
+
+// Estado de recuperación y recogida suave del documento (4A1)
+let recoverElapsed = 0;
+let recoverDuration = 0.72;
+let lastRecoveredPieceNum = 0;
+const _recoverStartPos = new THREE.Vector3();
+const _recoverTargetPos = new THREE.Vector3();
+const _docDropStartPos = new THREE.Vector3();
+const _docDropGroundPos = new THREE.Vector3();
+let docDropYaw = 0;
+
+let pickupElapsed = 0;
+let pickupDuration = 0.68;
+let pickupNextState = 'roam'; // 'roam' | 'alert_flee_after_piece'
+const _docPickupStartPos = new THREE.Vector3();
+
+let docSnapLerpTimer = 0;
+let docSnapLerpDuration = 0.22;
+const _docSnapStartPos = new THREE.Vector3();
+
+// Estado de recorrido libre global y cruce de puentes (6A / 7A / 8)
+const FREE_ROAM_WORLD_MAX = WORLD_LIMIT - 8.5;
+const FREE_ROAM_LOD_DIST = 150.0;
+const FREE_ROAM_NPC_AVOID = [
+    { x: 16, z: 14, r: 2.6 },     // Monty
+    { x: -133, z: -216, r: 3.0 }, // Telerín
+    { x: -209, z: -70, r: 2.8 },  // Telerón
+    { x: 207, z: -196, r: 3.0 }   // Alto
+];
+let roamGraphBuiltWithCollidables = false;
+let currentRoamNodeId = null;
+let freeRoamPath = [];
+let freeRoamTarget = null;
+let freeRoamWalkSpeed = 3.1;
+let freeRoamStuckTimer = 0;
+let freeRoamStuckCount = 0;
+let activeBridgeCrossing = null; // { crossing, direction, s, endS, targetNode, speed }
+let freeRoamTrotTimer = 0;
+
 // Vectores reutilizables (Zero-GC en el bucle por frame)
+const _worldUpAxis = new THREE.Vector3(0, 1, 0);
 const _tmpVecA = new THREE.Vector3();
 const _tmpVecB = new THREE.Vector3();
 const _tmpScale = new THREE.Vector3();
 const _tmpQuat = new THREE.Quaternion();
 const _tmpEuler = new THREE.Euler();
+const _tmpParentQuat = new THREE.Quaternion();
+const _tmpDogQuat = new THREE.Quaternion();
+const _tmpWorldDelta = new THREE.Quaternion();
+const _tmpLocalDelta = new THREE.Quaternion();
+const _tugEulerDelta = new THREE.Euler(0, 0, 0, 'YXZ');
+const _snoutPosOut = new THREE.Vector3();
+const _snoutRotOut = new THREE.Euler();
+const _collideCur = new THREE.Vector3();
+const _collideNext = new THREE.Vector3();
 const _snoutLocalOffset = new THREE.Vector3(0, 0.05, 0.31);
 const _steerOut = { x: 0, z: 0 };
+
+function getSurfaceHeight(x, z, currentFootY = null) {
+    const bh = getBridgeHeight(x, z, currentFootY);
+    if (bh !== null) return bh;
+    return getHeightAt(x, z);
+}
+
+function getDocumentScaleX() {
+    const pieces = getRecoveredPiecesCount();
+    return pieces === 0 ? 1.0 : (pieces === 1 ? 0.80 : 0.62);
+}
 
 function normalizeAngle(rad) {
     let a = rad;
@@ -155,6 +243,50 @@ function isPointBlockedForDog(x, z, extraRadius = 0.72, { allowNearWater = false
         if (dx * dx + dz * dz < r * r) return true;
     }
 
+    return false;
+}
+
+function isPointBlockedForFreeRoam(x, z, extraRadius = 0.78) {
+    if (isInDogExclusionZone(x, z, 0.6)) return true;
+    if (isPointNearBridge(x, z, 2.2)) return true;
+    if (isWaterCollision(x, z, null)) return true;
+    const nearby = getNearbyCollidables(x, z);
+    for (let i = 0; i < nearby.length; i++) {
+        const o = nearby[i];
+        if (!o || !o.position || o.visible === false) continue;
+        const ox = o.position.x;
+        const oz = o.position.z;
+        const obb = o.userData?.obbCollision;
+        if (obb && typeof obb.halfX === 'number' && typeof obb.halfZ === 'number') {
+            const ry = o.rotation ? o.rotation.y : 0;
+            const cosR = Math.cos(ry);
+            const sinR = Math.sin(ry);
+            const dx = x - ox;
+            const dz = z - oz;
+            const checkBox = (box) => {
+                if (!box || typeof box.halfX !== 'number' || typeof box.halfZ !== 'number') return false;
+                const lx = dx * cosR - dz * sinR - (box.offsetX || 0);
+                const lz = dx * sinR + dz * cosR - (box.offsetZ || 0);
+                const cx = Math.max(-box.halfX, Math.min(box.halfX, lx));
+                const cz = Math.max(-box.halfZ, Math.min(box.halfZ, lz));
+                const ex = lx - cx;
+                const ez = lz - cz;
+                return ex * ex + ez * ez < extraRadius * extraRadius;
+            };
+            if (checkBox(obb)) return true;
+            const extras = o.userData?.extraObbCollisions;
+            if (Array.isArray(extras)) {
+                for (let j = 0; j < extras.length; j++) {
+                    if (checkBox(extras[j])) return true;
+                }
+            }
+            continue;
+        }
+        const r = (typeof o.userData?.radius === 'number' ? o.userData.radius : 1.0) + extraRadius;
+        const dx = x - ox;
+        const dz = z - oz;
+        if (dx * dx + dz * dz < r * r) return true;
+    }
     return false;
 }
 
@@ -425,13 +557,30 @@ export function getRecoveredPiecesCount() {
     return Math.min(3, Math.max(count, invCount));
 }
 
+export function getDogLifecyclePhase() {
+    const pieces = getRecoveredPiecesCount();
+    if (
+        pieces >= 3 ||
+        gameState.flags?.m05DocRepaired ||
+        gameState.flags?.m05DocDeliveredToTelerin ||
+        gameState.quests?.mission_005 === 'completed'
+    ) {
+        return 'free_post';
+    }
+    if (gameState.quests?.mission_005 === 'active') {
+        return 'm5_active';
+    }
+    if (
+        gameState.flags?.deliveredTreatedDocsToTelerin ||
+        gameState.quests?.mission_004 === 'completed'
+    ) {
+        return 'm5_prelude';
+    }
+    return 'free_initial';
+}
+
 export function isMission5DogPhaseActive() {
-    return Boolean(
-        gameState.quests?.mission_005 === 'active' &&
-        !gameState.flags?.m05DocRepaired &&
-        !gameState.flags?.m05DocDeliveredToTelerin &&
-        getRecoveredPiecesCount() < 3
-    );
+    return getDogLifecyclePhase() === 'm5_active';
 }
 
 function findClipAction(candidateNames) {
@@ -772,29 +921,138 @@ function createDocumentVisual() {
 
 function updateDocumentScaleForPieces() {
     if (!docMesh) return;
-    const pieces = getRecoveredPiecesCount();
-    const scaleX = pieces === 0 ? 1.0 : (pieces === 1 ? 0.80 : 0.62);
-    docMesh.scale.set(scaleX, 1.0, 1.0);
+    docMesh.scale.set(getDocumentScaleX(), 1.0, 1.0);
 }
 
-function syncDogContactShadow() {
+function syncDogContactShadow(hideForLod = false) {
     if (!dogContactShadow || !dogModel) return;
-    if (!dogModel.visible) {
+    if (!dogModel.visible || hideForLod) {
         dogContactShadow.visible = false;
         return;
     }
     const yaw = dogModel.rotation.y;
     const sx = dogModel.position.x + Math.sin(yaw) * 0.14;
     const sz = dogModel.position.z + Math.cos(yaw) * 0.14;
-    dogContactShadow.position.set(sx, getHeightAt(sx, sz) + 0.036, sz);
+    const footY = dogState === 'crossing_bridge' ? null : (dogModel.position.y - dogGroundOffset);
+    dogContactShadow.position.set(sx, getSurfaceHeight(sx, sz, footY) + 0.036, sz);
     dogContactShadow.rotation.y = yaw;
     dogContactShadow.visible = true;
 }
 
-function syncDocumentTransform(delta, elapsed) {
+function computeSnoutDocumentPose(posOut, rotOut) {
+    if (snoutTipNode && headBone) {
+        dogModel.updateMatrixWorld(true);
+        headBone.getWorldPosition(_tmpVecA);
+        snoutTipNode.getWorldPosition(_tmpVecB);
+        // Colocar justo entre las mandíbulas (84 % hacia la punta del hocico)
+        posOut.lerpVectors(_tmpVecA, _tmpVecB, 0.84);
+        posOut.y -= 0.038;
+
+        // En armaduras glTF de Blender, Head +Y apunta hacia el hocico
+        headBone.getWorldQuaternion(_tmpQuat);
+        _tmpVecB.set(0, 1, 0).applyQuaternion(_tmpQuat).normalize();
+        const snoutYaw = Math.atan2(_tmpVecB.x, _tmpVecB.z);
+        const snoutPitch = -Math.asin(Math.max(-0.85, Math.min(0.85, _tmpVecB.y)));
+        rotOut.set(snoutPitch * 0.7 + 0.14, snoutYaw + 0.24, 0.08);
+    } else if (headBone) {
+        dogModel.updateMatrixWorld(true);
+        headBone.getWorldPosition(_tmpVecA);
+        headBone.getWorldQuaternion(_tmpQuat);
+        _tmpVecB.copy(_snoutLocalOffset).applyQuaternion(_tmpQuat);
+        posOut.copy(_tmpVecA).add(_tmpVecB);
+        _tmpEuler.setFromQuaternion(_tmpQuat, 'YXZ');
+        rotOut.set(_tmpEuler.x + 0.28, _tmpEuler.y + 0.4, _tmpEuler.z);
+    } else {
+        const fx = Math.sin(dogModel.rotation.y);
+        const fz = Math.cos(dogModel.rotation.y);
+        posOut.set(
+            dogModel.position.x + fx * 0.62,
+            dogModel.position.y + 0.58,
+            dogModel.position.z + fz * 0.62
+        );
+        rotOut.set(0.3, dogModel.rotation.y, 0);
+    }
+}
+
+function applyWorldAxisBoneOffset(bone, pitchRad, yawRad, rollRad) {
+    if (!bone || !bone.parent || !dogModel) return;
+    bone.parent.updateMatrixWorld(true);
+    bone.parent.getWorldQuaternion(_tmpParentQuat).invert();
+    _tmpDogQuat.setFromAxisAngle(_worldUpAxis, dogModel.rotation.y);
+    _tugEulerDelta.set(pitchRad, yawRad, rollRad, 'YXZ');
+    _tmpWorldDelta.setFromEuler(_tugEulerDelta);
+    _tmpLocalDelta.copy(_tmpParentQuat).multiply(_tmpDogQuat).multiply(_tmpWorldDelta);
+    _tmpDogQuat.invert();
+    _tmpLocalDelta.multiply(_tmpDogQuat);
+    bone.parent.getWorldQuaternion(_tmpDogQuat);
+    _tmpLocalDelta.multiply(_tmpDogQuat);
+    bone.quaternion.premultiply(_tmpLocalDelta);
+}
+
+function applyProceduralDogBoneOverlay(elapsed) {
+    if (!dogMixer || !dogModel) return;
+    let touched = false;
+
+    if (dogState === 'tug_of_war') {
+        touched = true;
+        if (!tugClamped) {
+            const p = Math.min(1, tugElapsed / TUG_POUNCE_DURATION);
+            const dip = Math.sin(p * Math.PI);
+            applyWorldAxisBoneOffset(torsoBone, 0.08 * dip, 0, 0);
+            applyWorldAxisBoneOffset(neckBone, 0.24 * dip, 0, 0);
+            applyWorldAxisBoneOffset(headBone, 0.36 * dip, 0, 0);
+        } else if (tugPhaseName === 'yank') {
+            const shake = Math.sin(elapsed * 28.0);
+            const shakeLag = Math.sin(elapsed * 28.0 + 0.55);
+            const nod = Math.sin(elapsed * 18.0);
+            const twist = Math.sin(elapsed * 24.0);
+            applyWorldAxisBoneOffset(torsoBone, -0.22, -shake * 0.06, twist * 0.05);
+            applyWorldAxisBoneOffset(neckBone, -0.06, shake * 0.24, twist * 0.08);
+            applyWorldAxisBoneOffset(headBone, -0.08 + nod * 0.09, shakeLag * 0.36, twist * 0.16);
+        } else if (tugPhaseName === 'warn') {
+            const jitter = Math.sin(elapsed * 22.0);
+            applyWorldAxisBoneOffset(torsoBone, -0.15, 0, 0);
+            applyWorldAxisBoneOffset(neckBone, 0.20, jitter * 0.09, 0);
+            applyWorldAxisBoneOffset(headBone, 0.16, jitter * 0.22, jitter * 0.06);
+        } else {
+            const breath = Math.sin(elapsed * 4.5);
+            const strain = tugPlayerPulling ? 0.07 : 0.0;
+            applyWorldAxisBoneOffset(torsoBone, -0.10 - strain, 0, 0);
+            applyWorldAxisBoneOffset(neckBone, 0.16 + breath * 0.02, Math.sin(elapsed * 3.1) * 0.04, 0);
+            applyWorldAxisBoneOffset(headBone, 0.18 + breath * 0.04, Math.sin(elapsed * 3.4) * 0.06, 0);
+        }
+    } else if (dogState === 'post_tug_recover') {
+        const p = Math.min(1, recoverElapsed / Math.max(0.05, recoverDuration));
+        const shake = Math.sin(p * Math.PI * 5.0) * (1 - p);
+        applyWorldAxisBoneOffset(headBone, -0.16 * (1 - p), shake * 0.22, 0);
+        touched = true;
+    }
+
+    if (touched) {
+        dogModel.updateMatrixWorld(true);
+    }
+}
+
+function applyTugClipForPhase() {
+    if (dogState !== 'tug_of_war') return;
+    if (!tugClamped) {
+        playDogAnimation(['Attack', 'Eating'], { fade: 0.08, timeScale: 1.55 });
+        return;
+    }
+    if (tugPhaseName === 'yank') {
+        playDogAnimation(['Attack', 'Idle_HitReact_Right', 'Idle_HitReact_Left'], { fade: 0.08, timeScale: 1.45 });
+    } else if (tugPhaseName === 'warn') {
+        const pick = Math.random() < 0.5 ? ['Idle_HitReact_Left', 'Idle_HitReact_Right'] : ['Idle_HitReact_Right', 'Idle_HitReact_Left'];
+        playDogAnimation(pick, { fade: 0.1, timeScale: 1.15 });
+    } else {
+        playDogAnimation(['Idle_2_HeadLow', 'Idle_2', 'Idle'], { fade: 0.16, timeScale: 1.0 });
+    }
+}
+
+function syncDocumentTransform(delta, elapsed, hideShadowForLod = false) {
     if (!docGroup || !dogModel) return;
     updateDocumentScaleForPieces();
-    syncDogContactShadow();
+    syncDogContactShadow(hideShadowForLod);
 
     if (dogHitCollider) {
         dogHitCollider.position.set(
@@ -804,26 +1062,29 @@ function syncDocumentTransform(delta, elapsed) {
         );
     }
 
-    if (isDocumentDroppedState() || dogState === 'tug_of_war') {
+    const phase = getDogLifecyclePhase();
+    const isDocPhase = phase === 'm5_prelude' || phase === 'm5_active';
+    const showDoc = dogModel.visible && (
+        (isDocPhase && getRecoveredPiecesCount() < 3) ||
+        (dogState === 'post_tug_recover' && lastRecoveredPieceNum < 3)
+    );
+    docGroup.visible = showDoc;
+    if (!showDoc) {
+        if (docDropRingMesh) docDropRingMesh.visible = false;
+        return;
+    }
+
+    if (isDocumentDroppedState()) {
         const forwardX = Math.sin(dogModel.rotation.y);
         const forwardZ = Math.cos(dogModel.rotation.y);
-        const offsetDist = dogState === 'tug_of_war' ? 0.96 : 0.92;
-        const dx = dogModel.position.x + forwardX * offsetDist;
-        const dz = dogModel.position.z + forwardZ * offsetDist;
+        const dx = dogModel.position.x + forwardX * 0.92;
+        const dz = dogModel.position.z + forwardZ * 0.92;
         const groundY = getHeightAt(dx, dz);
-        const dy = groundY + 0.088;
-
-        docGroup.position.set(dx, dy, dz);
-        let jitterRot = 0;
-        if (dogState === 'tug_of_war' && isDogCurrentlyTugging) {
-            jitterRot = Math.sin(elapsed * 32) * 0.14;
-            docGroup.position.x += Math.cos(elapsed * 26) * 0.03;
-            docGroup.position.z += Math.sin(elapsed * 29) * 0.03;
-        }
-        docGroup.rotation.set(0.16, dogModel.rotation.y + 0.28 + jitterRot, 0.04);
+        docGroup.position.set(dx, groundY + 0.088, dz);
+        docGroup.rotation.set(0.16, dogModel.rotation.y + 0.28, 0.04);
 
         if (docDropRingMesh) {
-            if (isDocumentDroppedState() && dogModel.visible) {
+            if (phase === 'm5_active' && dogModel.visible) {
                 docDropRingMesh.visible = true;
                 docDropRingMesh.position.set(dx, groundY + 0.042, dz);
                 const breath = 1.0 + Math.sin(elapsed * 3.2) * 0.07;
@@ -840,41 +1101,75 @@ function syncDocumentTransform(delta, elapsed) {
         docDropRingMesh.visible = false;
     }
 
-    // En la boca del perro mientras corretea o está alerta
-    if (snoutTipNode && headBone) {
-        dogModel.updateMatrixWorld(true);
-        headBone.getWorldPosition(_tmpVecA);
-        snoutTipNode.getWorldPosition(_tmpVecB);
-        // Colocar justo entre las mandíbulas (84 % hacia la punta del hocico)
-        docGroup.position.lerpVectors(_tmpVecA, _tmpVecB, 0.84);
-        docGroup.position.y -= 0.038;
-
-        // En armaduras glTF de Blender, Head +Y apunta hacia el hocico
-        headBone.getWorldQuaternion(_tmpQuat);
-        _tmpVecB.set(0, 1, 0).applyQuaternion(_tmpQuat).normalize();
-        const snoutYaw = Math.atan2(_tmpVecB.x, _tmpVecB.z);
-        const snoutPitch = -Math.asin(Math.max(-0.85, Math.min(0.85, _tmpVecB.y)));
-        docGroup.rotation.set(snoutPitch * 0.7 + 0.14, snoutYaw + 0.24, 0.08);
-    } else if (headBone) {
-        dogModel.updateMatrixWorld(true);
-        headBone.getWorldPosition(_tmpVecA);
-        headBone.getWorldQuaternion(_tmpQuat);
-        _tmpVecB.copy(_snoutLocalOffset).applyQuaternion(_tmpQuat);
-        docGroup.position.copy(_tmpVecA).add(_tmpVecB);
-        _tmpEuler.setFromQuaternion(_tmpQuat, 'YXZ');
-        docGroup.rotation.set(_tmpEuler.x + 0.28, _tmpEuler.y + 0.4, _tmpEuler.z);
-    } else {
-        const fx = Math.sin(dogModel.rotation.y);
-        const fz = Math.cos(dogModel.rotation.y);
-        docGroup.position.set(
-            dogModel.position.x + fx * 0.62,
-            dogModel.position.y + 0.58,
-            dogModel.position.z + fz * 0.62
-        );
-        docGroup.rotation.set(0.3, dogModel.rotation.y, 0);
+    if (dogState === 'tug_of_war') {
+        if (!tugClamped) {
+            // Durante la breve abalanzada inicial el papel sigue en el suelo donde cayó
+            docGroup.position.copy(tugDocOriginPos);
+            docGroup.rotation.set(0.16, dogModel.rotation.y + 0.28, 0.04);
+            return;
+        }
+        // Una vez mordido: extremo cercano en el hocico, extremo lejano orientado hacia el jugador
+        computeSnoutDocumentPose(_snoutPosOut, _snoutRotOut);
+        const halfLen = 0.38 * getDocumentScaleX();
+        const pullYaw = Math.atan2(tugPullDir.x, tugPullDir.z);
+        docGroup.position.copy(_snoutPosOut).addScaledVector(tugPullDir, halfLen * 0.72);
+        let jitterYaw = 0;
+        let jitterRoll = 0;
+        if (tugPhaseName === 'yank') {
+            jitterYaw = Math.sin(elapsed * 30) * 0.16;
+            jitterRoll = Math.cos(elapsed * 26) * 0.12;
+        } else if (tugPhaseName === 'warn') {
+            jitterYaw = Math.sin(elapsed * 20) * 0.07;
+        } else if (tugPlayerPulling) {
+            jitterRoll = Math.sin(elapsed * 14) * 0.04;
+        }
+        docGroup.rotation.set(0.20, pullYaw + Math.PI * 0.5 + jitterYaw, 0.06 + jitterRoll);
+        return;
     }
 
-    void delta;
+    if (dogState === 'post_tug_recover') {
+        const dropT = Math.min(1, recoverElapsed / 0.28);
+        const smooth = dropT * (2 - dropT);
+        docGroup.position.lerpVectors(_docDropStartPos, _docDropGroundPos, smooth);
+        docGroup.position.y += Math.sin(dropT * Math.PI) * 0.22;
+        docGroup.rotation.set(0.16, docDropYaw, (1 - smooth) * 0.28);
+        return;
+    }
+
+    if (dogState === 'pickup_doc') {
+        const progress = Math.min(1, pickupElapsed / Math.max(0.05, pickupDuration));
+        computeSnoutDocumentPose(_snoutPosOut, _snoutRotOut);
+        if (progress < 0.45) {
+            docGroup.position.copy(_docPickupStartPos);
+            docGroup.rotation.set(0.16, docDropYaw, 0.04);
+        } else if (progress < 0.78) {
+            const u = (progress - 0.45) / 0.33;
+            const s = u * u * (3 - 2 * u);
+            docGroup.position.lerpVectors(_docPickupStartPos, _snoutPosOut, s);
+            docGroup.rotation.set(
+                0.16 + (_snoutRotOut.x - 0.16) * s,
+                docDropYaw + normalizeAngle(_snoutRotOut.y - docDropYaw) * s,
+                0.04 + (_snoutRotOut.z - 0.04) * s
+            );
+        } else {
+            docGroup.position.copy(_snoutPosOut);
+            docGroup.rotation.copy(_snoutRotOut);
+        }
+        return;
+    }
+
+    // En la boca del perro mientras corretea o está alerta
+    computeSnoutDocumentPose(_snoutPosOut, _snoutRotOut);
+    if (docSnapLerpTimer > 0) {
+        docSnapLerpTimer = Math.max(0, docSnapLerpTimer - delta);
+        const u = 1 - docSnapLerpTimer / Math.max(0.05, docSnapLerpDuration);
+        const s = u * u * (3 - 2 * u);
+        docGroup.position.lerpVectors(_docSnapStartPos, _snoutPosOut, s);
+        docGroup.rotation.copy(_snoutRotOut);
+    } else {
+        docGroup.position.copy(_snoutPosOut);
+        docGroup.rotation.copy(_snoutRotOut);
+    }
 }
 
 function enterState(nextState, duration = 2.0) {
@@ -883,20 +1178,75 @@ function enterState(nextState, duration = 2.0) {
 
     if (nextState === 'roam') {
         playDogAnimation(['Walk', 'Gallop'], { fade: 0.2, timeScale: 1.1 });
-    } else if (nextState === 'play_idle') {
+    } else if (nextState === 'play_idle' || nextState === 'free_idle') {
         const animList = Math.random() < 0.45 ? ['Idle_2_HeadLow', 'Idle_2', 'Idle'] : ['Idle_2', 'Idle'];
         playDogAnimation(animList, { fade: 0.25 });
+    } else if (nextState === 'free_roam' || nextState === 'crossing_bridge') {
+        const isTrotting = freeRoamWalkSpeed >= 4.0;
+        playDogAnimation(isTrotting ? ['Gallop', 'Walk'] : ['Walk', 'Gallop'], {
+            fade: 0.22,
+            timeScale: isTrotting ? 0.92 : Math.max(0.9, freeRoamWalkSpeed / 2.8)
+        });
     } else if (nextState === 'distracted_drink') {
         playDogAnimation(['Eating', 'Idle_2'], { fade: 0.25, timeScale: 0.92 });
     } else if (nextState === 'distracted_meadow') {
         playDogAnimation(['Idle_2_HeadLow', 'Idle_2', 'Idle'], { fade: 0.28, timeScale: 0.95 });
     } else if (nextState === 'alert_flee') {
-        playDogAnimation(['Gallop', 'Gallop_Jump', 'Walk'], { fade: 0.14, timeScale: 1.25 });
+        const isPrelude = getDogLifecyclePhase() === 'm5_prelude';
+        playDogAnimation(['Gallop', 'Gallop_Jump', 'Walk'], { fade: 0.14, timeScale: isPrelude ? 1.0 : 1.25 });
     } else if (nextState === 'tug_of_war') {
         isDogCurrentlyTugging = false;
-        tugActionTimer = 0.6;
-        playDogAnimation(['Idle', 'Idle_2'], { fade: 0.18 });
+        tugActionTimer = 0;
+        tugElapsed = 0;
+        tugClamped = false;
+        tugPhaseName = 'calm';
+        tugProgressVal = 0;
+        tugPlayerPulling = false;
+        tugInGrace = true;
+        tugSmoothedOffset = 0;
+        if (dogModel) {
+            tugAnchorPos.copy(dogModel.position);
+        }
+        if (docGroup) {
+            tugDocOriginPos.copy(docGroup.position);
+        } else if (dogModel) {
+            tugDocOriginPos.set(
+                dogModel.position.x + Math.sin(dogModel.rotation.y) * 0.9,
+                getHeightAt(dogModel.position.x, dogModel.position.z) + 0.088,
+                dogModel.position.z + Math.cos(dogModel.rotation.y) * 0.9
+            );
+        }
+        const player = runtimeState.player;
+        if (player) {
+            tugPullDir.set(player.position.x - tugDocOriginPos.x, 0, player.position.z - tugDocOriginPos.z);
+            if (tugPullDir.lengthSq() < 0.001 && dogModel) {
+                tugPullDir.set(Math.sin(dogModel.rotation.y), 0, Math.cos(dogModel.rotation.y));
+            }
+            tugPullDir.normalize();
+        } else if (dogModel) {
+            tugPullDir.set(Math.sin(dogModel.rotation.y), 0, Math.cos(dogModel.rotation.y)).normalize();
+        }
+        applyTugClipForPhase();
+    } else if (nextState === 'post_tug_recover') {
+        recoverElapsed = 0;
+        recoverDuration = duration;
+        playDogAnimation(['Idle_HitReact_Right', 'Jump_ToIdle'], { fade: 0.08, loopOnce: true, timeScale: 1.1 });
+    } else if (nextState === 'pickup_doc') {
+        pickupElapsed = 0;
+        pickupDuration = duration;
+        playDogAnimation(['Eating', 'Idle_2_HeadLow'], { fade: 0.14, timeScale: 1.65 });
     }
+}
+
+function beginDocumentPickup({ duration = 0.68, nextState = 'roam', groundPos = null } = {}) {
+    if (groundPos) {
+        _docPickupStartPos.copy(groundPos);
+    } else if (docGroup) {
+        _docPickupStartPos.copy(docGroup.position);
+    }
+    docDropYaw = docGroup ? docGroup.rotation.y : (dogModel ? dogModel.rotation.y + 0.25 : 0);
+    pickupNextState = nextState;
+    enterState('pickup_doc', duration);
 }
 
 export function hideMission5Feedback() {
@@ -1104,8 +1454,9 @@ function createProceduralShibaInu(startX, startZ) {
 function updateProceduralDogMotion(elapsed) {
     if (!proceduralDogRig) return;
     const { bodyGroup, headPivot, tailPivot, legs } = proceduralDogRig;
-    const isMoving = dogState === 'roam' || dogState === 'alert_flee' || dogState === 'completed_away';
-    const speed = dogState === 'alert_flee' || dogState === 'completed_away' ? 14.0 : 8.5;
+    const isMoving = dogState === 'roam' || dogState === 'alert_flee' || dogState === 'free_roam' || dogState === 'crossing_bridge';
+    const isFast = dogState === 'alert_flee' || ((dogState === 'free_roam' || dogState === 'crossing_bridge') && freeRoamWalkSpeed >= 4.0);
+    const speed = isFast ? 14.0 : 8.5;
     const swing = isMoving ? 0.55 : 0.0;
 
     legs[0].rotation.x = Math.sin(elapsed * speed) * swing;
@@ -1116,14 +1467,29 @@ function updateProceduralDogMotion(elapsed) {
     tailPivot.rotation.z = Math.sin(elapsed * (isMoving ? 10 : 5.5)) * 0.32;
     bodyGroup.position.y = 0.38 + (isMoving ? Math.abs(Math.sin(elapsed * speed)) * 0.03 : 0);
 
-    if (dogState === 'distracted_drink') {
+    if (dogState === 'distracted_drink' || dogState === 'pickup_doc') {
         headPivot.rotation.x = 0.58 + Math.sin(elapsed * 5.2) * 0.08;
+        headPivot.rotation.y = 0;
     } else if (dogState === 'distracted_meadow') {
         headPivot.rotation.x = 0.50 + Math.sin(elapsed * 3.6) * 0.06;
         headPivot.rotation.y = Math.sin(elapsed * 2.1) * 0.08;
     } else if (dogState === 'tug_of_war') {
-        headPivot.rotation.x = isDogCurrentlyTugging ? -0.18 : 0.14;
-        headPivot.rotation.y = isDogCurrentlyTugging ? Math.sin(elapsed * 22) * 0.18 : 0;
+        if (!tugClamped) {
+            headPivot.rotation.x = 0.45;
+            headPivot.rotation.y = 0;
+        } else if (tugPhaseName === 'yank') {
+            headPivot.rotation.x = -0.22;
+            headPivot.rotation.y = Math.sin(elapsed * 26) * 0.28;
+        } else if (tugPhaseName === 'warn') {
+            headPivot.rotation.x = 0.18;
+            headPivot.rotation.y = Math.sin(elapsed * 18) * 0.12;
+        } else {
+            headPivot.rotation.x = 0.16;
+            headPivot.rotation.y = Math.sin(elapsed * 4) * 0.05;
+        }
+    } else if (dogState === 'post_tug_recover') {
+        headPivot.rotation.x = -0.18;
+        headPivot.rotation.y = Math.sin(elapsed * 14) * 0.18;
     } else {
         headPivot.rotation.x = Math.sin(elapsed * 2.4) * 0.05;
         headPivot.rotation.y = 0;
@@ -1132,9 +1498,16 @@ function updateProceduralDogMotion(elapsed) {
 
 export async function loadDogMission5NPC() {
     buildBankAndMeadowSpots();
+    const initialPhase = getDogLifecyclePhase();
     const initialSpot = bankSpots[1] || bankSpots[0];
-    const startX = initialSpot ? initialSpot.wetPos.x : 199.0;
-    const startZ = initialSpot ? initialSpot.wetPos.z : 170.5;
+    let startX = initialSpot ? initialSpot.wetPos.x : 199.0;
+    let startZ = initialSpot ? initialSpot.wetPos.z : 170.5;
+    if (initialPhase === 'free_initial' || initialPhase === 'free_post') {
+        ensureFreeRoamGraphBuilt();
+        const spawnNode = getInitialDogSpawnNode();
+        startX = spawnNode ? spawnNode.x : -24.0;
+        startZ = spawnNode ? spawnNode.z : 18.0;
+    }
 
     const dogFileRegex = /(?:^|\/)(?:perro|shiba|dog)\.(?:glb|gltf)$/i;
     const matchesDogEntry = (entry) =>
@@ -1195,6 +1568,9 @@ export async function loadDogMission5NPC() {
                 } else if (!fallbackNeck && node.isBone && (lowerName === 'neck1' || lowerName === 'neck3' || lowerName === 'neck')) {
                     fallbackNeck = node;
                 }
+                if (!torsoBone && node.isBone && (lowerName === 'torso2' || lowerName === 'torso')) {
+                    torsoBone = node;
+                }
             });
             if (!neckBone) neckBone = fallbackNeck;
 
@@ -1219,50 +1595,228 @@ export async function loadDogMission5NPC() {
     });
 }
 
+function ensureFreeRoamGraphBuilt() {
+    const hasCollidables = getNearbyCollidables(0, 0).length > 0 || getNearbyCollidables(215, 175).length > 0;
+    if (!isDogWorldRoamGraphReady() || (hasCollidables && !roamGraphBuiltWithCollidables)) {
+        buildDogWorldRoamGraph({ isBlockedFn: isPointBlockedForFreeRoam });
+        roamGraphBuiltWithCollidables = hasCollidables;
+    }
+}
+
+function advanceFreeRoamStep() {
+    while (freeRoamPath.length > 0) {
+        const next = freeRoamPath.shift();
+        if (!next || !next.node) continue;
+        freeRoamTarget = next;
+        freeRoamStuckTimer = 0;
+        if (next.edge && next.edge.bridgeId && next.edge.crossing) {
+            const c = next.edge.crossing;
+            const dir = next.edge.direction >= 0 ? 1 : -1;
+            const curX = dogModel ? dogModel.position.x : c.startX;
+            const curZ = dogModel ? dogModel.position.z : c.startZ;
+            const s = (curX - c.startX) * c.dirX + (curZ - c.startZ) * c.dirZ;
+            const endS = dir === 1 ? c.length + 3.0 : -3.0;
+            activeBridgeCrossing = {
+                crossing: c,
+                direction: dir,
+                s,
+                endS,
+                targetNode: next.node,
+                speed: freeRoamTrotTimer > 0 ? 4.4 : 3.2
+            };
+            enterState('crossing_bridge', 30.0);
+        } else {
+            activeBridgeCrossing = null;
+            freeRoamWalkSpeed = freeRoamTrotTimer > 0 ? 4.6 : (2.8 + Math.random() * 0.7);
+            enterState('free_roam', 45.0);
+        }
+        return true;
+    }
+    freeRoamTarget = null;
+    activeBridgeCrossing = null;
+    return false;
+}
+
+function planNextFreeRoamRoute({ preferOtherSectorChance = 0.65, minDist = 75 } = {}) {
+    ensureFreeRoamGraphBuilt();
+    const curX = dogModel ? dogModel.position.x : -24;
+    const curZ = dogModel ? dogModel.position.z : 18;
+    let fromNode = currentRoamNodeId ? getDogRoamNodeById(currentRoamNodeId) : null;
+    if (!fromNode) {
+        fromNode = findNearestDogRoamNode(curX, curZ, { requireClearSegment: true });
+    }
+    if (!fromNode) return false;
+
+    const preferOther = Math.random() < preferOtherSectorChance ? fromNode.sector : null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+        const target = pickRandomDogRoamTarget(fromNode.id, {
+            minDistFromX: curX,
+            minDistFromZ: curZ,
+            minDist: attempt < 3 ? minDist : 30,
+            preferOtherSector: attempt < 4 ? preferOther : null
+        });
+        if (!target) continue;
+        const path = findDogRoamPath(fromNode.id, target.id);
+        if (path.length > 0) {
+            currentRoamNodeId = fromNode.id;
+            freeRoamPath = path;
+            freeRoamStuckCount = 0;
+            return advanceFreeRoamStep();
+        }
+    }
+    return false;
+}
+
+function enterFreeRoamFromCurrentPos({ initialTrot = false } = {}) {
+    ensureFreeRoamGraphBuilt();
+    if (!dogModel) return;
+    activeWaypoint = null;
+    activeBridgeCrossing = null;
+    freeRoamPath = [];
+    freeRoamTarget = null;
+    freeRoamStuckTimer = 0;
+    freeRoamStuckCount = 0;
+    freeRoamTrotTimer = initialTrot ? 3.5 : 0;
+    freeRoamWalkSpeed = initialTrot ? 4.6 : 3.0;
+    if (docDropRingMesh) docDropRingMesh.visible = false;
+    if (docGroup) docGroup.visible = false;
+
+    const curX = dogModel.position.x;
+    const curZ = dogModel.position.z;
+    const curFootY = dogModel.position.y - dogGroundOffset;
+    dogModel.position.y = getSurfaceHeight(curX, curZ, curFootY) + dogGroundOffset;
+
+    const nearest = findNearestDogRoamNode(curX, curZ, { requireClearSegment: true });
+    if (nearest) {
+        currentRoamNodeId = nearest.id;
+        const distToNearest = Math.hypot(nearest.x - curX, nearest.z - curZ);
+        if (distToNearest > 3.5) {
+            // Caminar primero al nodo más cercano con línea limpia sin cruzar agua
+            const nextTarget = pickRandomDogRoamTarget(nearest.id, {
+                minDistFromX: curX,
+                minDistFromZ: curZ,
+                minDist: 75,
+                preferOtherSector: nearest.sector
+            });
+            const tailPath = nextTarget ? findDogRoamPath(nearest.id, nextTarget.id) : [];
+            freeRoamPath = [{ node: nearest, edge: null }, ...tailPath];
+            advanceFreeRoamStep();
+            return;
+        }
+    }
+    if (!planNextFreeRoamRoute({ preferOtherSectorChance: initialTrot ? 0.85 : 0.65 })) {
+        enterState('free_idle', 2.0 + Math.random() * 1.8);
+    }
+}
+
 export function syncDogMission5VisibilityAndPhase({ resetPosition = false } = {}) {
     if (!initialized || !dogModel) return;
 
-    const active = isMission5DogPhaseActive();
-    dogModel.visible = active;
-    if (docGroup) docGroup.visible = active;
-    if (docDropRingMesh && !active) docDropRingMesh.visible = false;
-    if (dogContactShadow && !active) dogContactShadow.visible = false;
+    const phase = getDogLifecyclePhase();
+    const prevPhase = lastLifecyclePhase;
+
+    // El perro permanece siempre visible en el mundo (nunca desaparece)
+    dogModel.visible = true;
     if (dogHitCollider) dogHitCollider.visible = false;
 
-    if (!active) {
-        dogState = 'hidden';
+    // No cortar la animación breve de reacción tras arrancar el 3.er fragmento
+    if (!resetPosition && dogState === 'post_tug_recover') {
+        lastLifecyclePhase = phase;
         return;
     }
 
-    if (resetPosition || dogState === 'hidden' || dogState === 'completed_away') {
-        buildBankAndMeadowSpots();
-        const pool = getSpotPoolForProgress();
-        currentSpotIndex = pool[0] ?? 0;
-        const startSpot = bankSpots[currentSpotIndex] || bankSpots[0];
-        const pos = getSpotTargetPos(startSpot);
-        if (pos) {
-            dogModel.position.set(pos.x, getHeightAt(pos.x, pos.z) + dogGroundOffset, pos.z);
+    if (phase === 'm5_prelude' || phase === 'm5_active') {
+        const alreadyInM5State =
+            dogState === 'roam' ||
+            dogState === 'play_idle' ||
+            dogState === 'distracted_drink' ||
+            dogState === 'distracted_meadow' ||
+            dogState === 'alert_flee' ||
+            dogState === 'tug_of_war' ||
+            dogState === 'pickup_doc';
+
+        if (resetPosition || !alreadyInM5State) {
+            buildBankAndMeadowSpots();
+            const pool = getSpotPoolForProgress();
+            currentSpotIndex = pool[0] ?? 0;
+            const startSpot = bankSpots[currentSpotIndex] || bankSpots[0];
+            const pos = getSpotTargetPos(startSpot);
+            if (pos) {
+                dogModel.position.set(pos.x, getHeightAt(pos.x, pos.z) + dogGroundOffset, pos.z);
+            }
+            if (startSpot?.waterLook) {
+                dogModel.rotation.y = Math.atan2(
+                    startSpot.waterLook.x - dogModel.position.x,
+                    startSpot.waterLook.z - dogModel.position.z
+                );
+            }
+            meadowHopsRemaining = phase === 'm5_prelude' ? (meadowSpots.length > 0 ? 1 : 0) : 0;
+            lastDropWasMeadow = false;
+            activeWaypoint = null;
+            activeBridgeCrossing = null;
+            freeRoamPath = [];
+            freeRoamTarget = null;
+            drinkWaitCooldown = 0.8;
+            docSnapLerpTimer = 0;
+            stuckTimer = 0;
+            lastStuckDist = Infinity;
+            preludeNoticeShown = false;
+            enterState('play_idle', 1.1);
+        } else if (prevPhase === 'm5_prelude' && phase === 'm5_active') {
+            // Transición fluida sin teletransporte al activar Misión 5 con Monty
+            drinkWaitCooldown = Math.min(drinkWaitCooldown, 0.8);
+            meadowHopsRemaining = 0;
+        } else if (prevPhase === 'm5_active' && phase === 'm5_prelude') {
+            if (isDocumentDroppedState() || dogState === 'tug_of_war') {
+                enterState('play_idle', 1.0);
+            }
         }
-        if (startSpot?.waterLook) {
-            dogModel.rotation.y = Math.atan2(
-                startSpot.waterLook.x - dogModel.position.x,
-                startSpot.waterLook.z - dogModel.position.z
-            );
-        }
-        // Arranca junto a la orilla listo para beber pronto y mostrar la ventana de disparo
-        meadowHopsRemaining = 0;
-        lastDropWasMeadow = false;
-        activeWaypoint = null;
-        drinkWaitCooldown = 0.8;
-        stuckTimer = 0;
-        lastStuckDist = Infinity;
-        enterState('play_idle', 1.1);
+        lastLifecyclePhase = phase;
         syncDocumentTransform(0.016, performance.now() * 0.001);
+        return;
     }
+
+    // Fases libres: 'free_initial' y 'free_post'
+    const alreadyInFreeState =
+        dogState === 'free_roam' ||
+        dogState === 'free_idle' ||
+        dogState === 'crossing_bridge';
+
+    if (docGroup) docGroup.visible = false;
+    if (docDropRingMesh) docDropRingMesh.visible = false;
+
+    if (resetPosition || prevPhase === '' || dogState === 'hidden') {
+        ensureFreeRoamGraphBuilt();
+        const spawnNode = getInitialDogSpawnNode();
+        const sx = spawnNode ? spawnNode.x : -24.0;
+        const sz = spawnNode ? spawnNode.z : 18.0;
+        dogModel.position.set(sx, getSurfaceHeight(sx, sz, null) + dogGroundOffset, sz);
+        dogModel.rotation.y = Math.PI * 0.35;
+        currentRoamNodeId = spawnNode ? spawnNode.id : null;
+        freeRoamPath = [];
+        freeRoamTarget = null;
+        activeBridgeCrossing = null;
+        freeRoamStuckTimer = 0;
+        freeRoamStuckCount = 0;
+        freeRoamTrotTimer = 0;
+        freeRoamWalkSpeed = 3.0;
+        enterState('free_idle', 1.2);
+    } else if (!alreadyInFreeState) {
+        // Permanece justo donde estaba y comienza a recorrer el mapa libremente
+        enterFreeRoamFromCurrentPos({ initialTrot: false });
+    }
+
+    lastLifecyclePhase = phase;
+    syncDocumentTransform(0.016, performance.now() * 0.001);
+}
+
+export function getMission5DocumentTexture() {
+    return docMesh?.material?.map || null;
 }
 
 export function getMission5RayTargets() {
     if (!initialized || !dogModel || !dogModel.visible) return [];
+    if (getDogLifecyclePhase() !== 'm5_active') return [];
     const list = [];
     if (docTargetCollider) list.push(docTargetCollider);
     if (dogHitCollider) list.push(dogHitCollider);
@@ -1271,6 +1825,11 @@ export function getMission5RayTargets() {
 
 export function getMission5DocumentWorldPos(outVec = new THREE.Vector3()) {
     if (!docGroup) return outVec.set(0, 0, 0);
+    if (dogState === 'tug_of_war' && tugClamped) {
+        // Extremo exterior del papel orientado hacia el jugador (opuesto al hocico)
+        const halfLen = 0.38 * getDocumentScaleX();
+        return outVec.copy(docGroup.position).addScaledVector(tugPullDir, halfLen * 0.76);
+    }
     return outVec.copy(docGroup.position);
 }
 
@@ -1279,23 +1838,36 @@ export function getMission5DogState() {
 }
 
 export function isMission5DocumentReady() {
-    return isDocumentDroppedState();
+    return isMission5DogPhaseActive() && isDocumentDroppedState();
 }
 
-export function setDogTugBurstActive(tugging) {
-    isDogCurrentlyTugging = Boolean(tugging);
-    if (dogState !== 'tug_of_war') return;
-    if (isDogCurrentlyTugging) {
-        playDogAnimation(['Idle_HitReact_Left', 'Idle_HitReact_Right', 'Gallop'], {
-            fade: 0.1,
-            timeScale: 1.35
-        });
-    } else {
-        playDogAnimation(['Idle', 'Idle_2'], { fade: 0.2, timeScale: 1.0 });
+export function setDogTugState({ phase = 'calm', progress = 0, pulling = false, grace = false } = {}) {
+    const prevPhase = tugPhaseName;
+    tugPhaseName = phase;
+    tugProgressVal = Math.max(0, Math.min(100, Number(progress) || 0));
+    tugPlayerPulling = Boolean(pulling);
+    tugInGrace = Boolean(grace);
+    isDogCurrentlyTugging = tugPhaseName === 'yank';
+    if (dogState === 'tug_of_war' && tugClamped && prevPhase !== tugPhaseName) {
+        applyTugClipForPhase();
     }
 }
 
+export function setDogTugBurstActive(tugging) {
+    setDogTugState({
+        phase: tugging ? 'yank' : 'calm',
+        progress: tugProgressVal,
+        pulling: tugPlayerPulling,
+        grace: false
+    });
+}
+
 function startFleeToFreshBank(cooldown = 1.9, duration = 2.4) {
+    if ((isDocumentDroppedState() || (dogState === 'tug_of_war' && !tugClamped)) && docGroup) {
+        _docSnapStartPos.copy(docGroup.position);
+        docSnapLerpDuration = 0.22;
+        docSnapLerpTimer = 0.22;
+    }
     meadowHopsRemaining = 0;
     setBankWaypoint(pickNextBankSpotIndex(currentSpotIndex));
     drinkWaitCooldown = cooldown;
@@ -1304,24 +1876,53 @@ function startFleeToFreshBank(cooldown = 1.9, duration = 2.4) {
 
 export function triggerDogStartleAfterTugFail(reasonText = '¡La ventosa se ha soltado!') {
     isDogCurrentlyTugging = false;
+    tugPhaseName = 'calm';
     startFleeToFreshBank(1.9, 2.4);
     showMission5Feedback(reasonText, 'warn', 3200);
 }
 
 export function triggerDogFleeAfterPieceRecovered(pieceNum) {
     isDogCurrentlyTugging = false;
-    if (pieceNum >= 3) {
-        dogState = 'completed_away';
-        playDogAnimation(['Gallop'], { fade: 0.15, timeScale: 1.3 });
-        stateTimer = 2.8;
-        return;
+    tugPhaseName = 'calm';
+    lastRecoveredPieceNum = pieceNum;
+    if (!dogModel) return;
+
+    _recoverStartPos.copy(dogModel.position);
+    let backX = -tugPullDir.x;
+    let backZ = -tugPullDir.z;
+    if (backX * backX + backZ * backZ < 0.001) {
+        backX = -Math.sin(dogModel.rotation.y);
+        backZ = -Math.cos(dogModel.rotation.y);
+    }
+    const candX = dogModel.position.x + backX * 0.36;
+    const candZ = dogModel.position.z + backZ * 0.36;
+    if (!isWaterCollision(candX, candZ) && !isPointBlockedForDog(candX, candZ, 0.38, { allowNearWater: true })) {
+        _recoverTargetPos.set(candX, getHeightAt(candX, candZ) + dogGroundOffset, candZ);
+    } else {
+        _recoverTargetPos.copy(dogModel.position);
     }
 
-    // Tras recuperar un trozo, escapa dando un breve salto alegre por la pradera hacia otra parada
-    meadowHopsRemaining = meadowSpots.length > 0 ? 1 : 0;
-    assignNextRoamWaypoint();
-    drinkWaitCooldown = 2.6;
-    enterState('alert_flee', 2.8);
+    if (pieceNum < 3) {
+        computeSnoutDocumentPose(_docDropStartPos, _snoutRotOut);
+        if (docGroup && !tugClamped) {
+            _docDropStartPos.copy(docGroup.position);
+        }
+        const fwdX = -backX;
+        const fwdZ = -backZ;
+        let gx = _recoverTargetPos.x + fwdX * 0.88;
+        let gz = _recoverTargetPos.z + fwdZ * 0.88;
+        if (isWaterCollision(gx, gz) || isPointBlockedForDog(gx, gz, 0.32, { allowNearWater: true })) {
+            gx = _docDropStartPos.x;
+            gz = _docDropStartPos.z;
+        }
+        _docDropGroundPos.set(gx, getHeightAt(gx, gz) + 0.088, gz);
+        docDropYaw = dogModel.rotation.y + 0.25;
+        enterState('post_tug_recover', 0.72);
+    } else {
+        if (docGroup) docGroup.visible = false;
+        if (docDropRingMesh) docDropRingMesh.visible = false;
+        enterState('post_tug_recover', 1.0);
+    }
 }
 
 /**
@@ -1446,6 +2047,242 @@ function stepDogToward(goalX, goalZ, speed, dt, allowNearWater = false) {
     return moved;
 }
 
+function computeFreeRoamAvoidance(x, z, approachingBridge) {
+    let steerX = 0;
+    let steerZ = 0;
+
+    // Margen suave antes de los bordes del mapa
+    if (x > FREE_ROAM_WORLD_MAX - 2.5) steerX -= (x - (FREE_ROAM_WORLD_MAX - 2.5)) * 0.85;
+    if (x < -FREE_ROAM_WORLD_MAX + 2.5) steerX += (-FREE_ROAM_WORLD_MAX + 2.5 - x) * 0.85;
+    if (z > FREE_ROAM_WORLD_MAX - 2.5) steerZ -= (z - (FREE_ROAM_WORLD_MAX - 2.5)) * 0.85;
+    if (z < -FREE_ROAM_WORLD_MAX + 2.5) steerZ += (-FREE_ROAM_WORLD_MAX + 2.5 - z) * 0.85;
+
+    // Rodea con suavidad al jugador (sin huir asustado)
+    const player = runtimeState.player;
+    if (player) {
+        const pdx = x - player.position.x;
+        const pdz = z - player.position.z;
+        const pdSq = pdx * pdx + pdz * pdz;
+        const safeP = 3.8;
+        if (pdSq > 0.001 && pdSq < safeP * safeP) {
+            const pd = Math.sqrt(pdSq);
+            const w = (safeP - pd) / safeP;
+            steerX += (pdx / pd) * w * 1.45;
+            steerZ += (pdz / pd) * w * 1.45;
+        }
+    }
+
+    // Rodea con suavidad a los NPCs fijos
+    for (let i = 0; i < FREE_ROAM_NPC_AVOID.length; i++) {
+        const npc = FREE_ROAM_NPC_AVOID[i];
+        const dx = x - npc.x;
+        const dz = z - npc.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 0.001 && dSq < npc.r * npc.r) {
+            const d = Math.sqrt(dSq);
+            const w = (npc.r - d) / npc.r;
+            steerX += (dx / d) * w * 1.6;
+            steerZ += (dz / d) * w * 1.6;
+        }
+    }
+
+    // Obstáculos cercanos del chunk espacial
+    const avoidDist = approachingBridge ? 0.85 : 1.55;
+    const nearby = getNearbyCollidables(x, z);
+    for (let i = 0; i < nearby.length; i++) {
+        const o = nearby[i];
+        if (!o || !o.position || o.visible === false) continue;
+        const ox = o.position.x;
+        const oz = o.position.z;
+        const obb = o.userData?.obbCollision;
+        let rad = typeof o.userData?.radius === 'number' ? o.userData.radius : 1.05;
+        if (obb && typeof obb.halfX === 'number' && typeof obb.halfZ === 'number') {
+            rad = Math.max(obb.halfX, obb.halfZ) + 0.3;
+        }
+        const safeR = rad + avoidDist;
+        const dx = x - ox;
+        const dz = z - oz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 0.0001 && dSq < safeR * safeR) {
+            const d = Math.sqrt(dSq);
+            const w = (safeR - d) / safeR;
+            steerX += (dx / d) * w * 1.45;
+            steerZ += (dz / d) * w * 1.45;
+        }
+    }
+
+    _steerOut.x = steerX;
+    _steerOut.z = steerZ;
+    return _steerOut;
+}
+
+function stepDogFreeRoam(goalX, goalZ, speed, dt, approachingBridge = false) {
+    const curX = dogModel.position.x;
+    const curZ = dogModel.position.z;
+    const curFootY = dogModel.position.y - dogGroundOffset;
+    const dx = goalX - curX;
+    const dz = goalZ - curZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.001) return false;
+
+    const avoid = computeFreeRoamAvoidance(curX, curZ, approachingBridge);
+    let dirX = (dx / dist) + avoid.x * (approachingBridge ? 0.55 : 0.9);
+    let dirZ = (dz / dist) + avoid.z * (approachingBridge ? 0.55 : 0.9);
+    const dirLen = Math.hypot(dirX, dirZ) || 1;
+    dirX /= dirLen;
+    dirZ /= dirLen;
+
+    const step = Math.min(dist, speed * dt);
+    const tryAngles = [0, 0.45, -0.45, 0.92, -0.92, 1.4, -1.4];
+    _collideCur.set(curX, curFootY, curZ);
+
+    for (let i = 0; i < tryAngles.length; i++) {
+        const ang = tryAngles[i];
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const tx = dirX * ca - dirZ * sa;
+        const tz = dirX * sa + dirZ * ca;
+        const nx = Math.max(-FREE_ROAM_WORLD_MAX, Math.min(FREE_ROAM_WORLD_MAX, curX + tx * step));
+        const nz = Math.max(-FREE_ROAM_WORLD_MAX, Math.min(FREE_ROAM_WORLD_MAX, curZ + tz * step));
+
+        if (isInDogExclusionZone(nx, nz, 0.35)) continue;
+        if (!approachingBridge && isPointNearBridge(nx, nz, 1.35)) continue;
+        _collideNext.set(nx, curFootY, nz);
+        if (collide(_collideNext, _collideCur)) continue;
+
+        dogModel.position.x = nx;
+        dogModel.position.z = nz;
+        dogModel.position.y = getSurfaceHeight(nx, nz, curFootY) + dogGroundOffset;
+
+        const desiredYaw = Math.atan2(tx, tz);
+        const diff = normalizeAngle(desiredYaw - dogModel.rotation.y);
+        dogModel.rotation.y += diff * Math.min(1, dt * 8.0);
+        return true;
+    }
+
+    return false;
+}
+
+function updateFreeRoamBehavior(dt, playerDist) {
+    ensureFreeRoamGraphBuilt();
+    if (freeRoamTrotTimer > 0) {
+        freeRoamTrotTimer = Math.max(0, freeRoamTrotTimer - dt);
+        if (freeRoamTrotTimer === 0 && (dogState === 'free_roam' || dogState === 'crossing_bridge')) {
+            freeRoamWalkSpeed = 3.0;
+            playDogAnimation(['Walk', 'Gallop'], { fade: 0.35, timeScale: 1.05 });
+        }
+    }
+
+    if (dogState === 'crossing_bridge' && activeBridgeCrossing) {
+        const { crossing, direction, endS, targetNode } = activeBridgeCrossing;
+        const speed = freeRoamTrotTimer > 0 ? 4.4 : 3.2;
+        const curX = dogModel.position.x;
+        const curZ = dogModel.position.z;
+        const vx = curX - crossing.startX;
+        const vz = curZ - crossing.startZ;
+        const normalX = -crossing.dirZ;
+        const normalZ = crossing.dirX;
+        const curS = vx * crossing.dirX + vz * crossing.dirZ;
+        const curD = vx * normalX + vz * normalZ;
+
+        const nextS = curS + direction * speed * dt;
+        const clampedS = direction === 1 ? Math.min(endS, nextS) : Math.max(endS, nextS);
+
+        // Desvío lateral mínimo si el jugador está justo en el eje del puente
+        let desiredD = 0;
+        const player = runtimeState.player;
+        if (player && playerDist < 2.8) {
+            const pvx = player.position.x - crossing.startX;
+            const pvz = player.position.z - crossing.startZ;
+            const pD = pvx * normalX + pvz * normalZ;
+            const pS = pvx * crossing.dirX + pvz * crossing.dirZ;
+            if (Math.abs(pS - clampedS) < 2.2) {
+                desiredD = pD >= 0 ? -0.75 : 0.75;
+            }
+        }
+        const nextD = desiredD + (curD - desiredD) * Math.exp(-8.0 * dt);
+        const nx = crossing.startX + crossing.dirX * clampedS + normalX * nextD;
+        const nz = crossing.startZ + crossing.dirZ * clampedS + normalZ * nextD;
+        const surfY = getSurfaceHeight(nx, nz, null);
+
+        dogModel.position.set(nx, surfY + dogGroundOffset, nz);
+        const desiredYaw = Math.atan2(crossing.dirX * direction, crossing.dirZ * direction);
+        dogModel.rotation.y += normalizeAngle(desiredYaw - dogModel.rotation.y) * Math.min(1, dt * 10.0);
+
+        if (Math.abs(clampedS - endS) <= 0.16) {
+            currentRoamNodeId = targetNode.id;
+            activeBridgeCrossing = null;
+            if (!advanceFreeRoamStep()) {
+                enterState('free_idle', 2.2 + Math.random() * 2.6);
+            }
+        }
+        return;
+    }
+
+    if (dogState === 'free_idle') {
+        stateTimer -= dt;
+        if (stateTimer <= 0) {
+            if (!planNextFreeRoamRoute()) {
+                enterState('free_idle', 2.5);
+            }
+        }
+        return;
+    }
+
+    // Estado 'free_roam'
+    if (!freeRoamTarget || !freeRoamTarget.node) {
+        if (!planNextFreeRoamRoute()) {
+            enterState('free_idle', 2.0);
+        }
+        return;
+    }
+
+    const goal = freeRoamTarget.node;
+    const dist = Math.hypot(goal.x - dogModel.position.x, goal.z - dogModel.position.z);
+    const arriveDist = goal.isBridgeNode ? 1.25 : 1.65;
+
+    if (dist <= arriveDist) {
+        currentRoamNodeId = goal.id;
+        freeRoamStuckTimer = 0;
+        if (!advanceFreeRoamStep()) {
+            enterState('free_idle', 2.2 + Math.random() * 3.0);
+        }
+        return;
+    }
+
+    const approachingBridge = Boolean(goal.isBridgeNode && dist < 8.5);
+    const prevX = dogModel.position.x;
+    const prevZ = dogModel.position.z;
+    const moved = stepDogFreeRoam(goal.x, goal.z, freeRoamWalkSpeed, dt, approachingBridge);
+    const movedDist = Math.hypot(dogModel.position.x - prevX, dogModel.position.z - prevZ);
+
+    if (!moved || movedDist < freeRoamWalkSpeed * dt * 0.22) {
+        freeRoamStuckTimer += dt;
+    } else {
+        freeRoamStuckTimer = Math.max(0, freeRoamStuckTimer - dt * 1.4);
+    }
+
+    if (freeRoamStuckTimer > 2.0) {
+        freeRoamStuckTimer = 0;
+        freeRoamStuckCount += 1;
+        if (freeRoamStuckCount >= 3 && playerDist > 60.0) {
+            // Recuperación limpia solo fuera de la vista cercana del jugador
+            dogModel.position.set(goal.x, getSurfaceHeight(goal.x, goal.z, null) + dogGroundOffset, goal.z);
+            currentRoamNodeId = goal.id;
+            freeRoamStuckCount = 0;
+            if (!advanceFreeRoamStep()) {
+                enterState('free_idle', 2.0);
+            }
+        } else {
+            const nearest = findNearestDogRoamNode(dogModel.position.x, dogModel.position.z, { requireClearSegment: true });
+            currentRoamNodeId = nearest ? nearest.id : currentRoamNodeId;
+            if (!planNextFreeRoamRoute({ preferOtherSectorChance: 0.4, minDist: 45 })) {
+                enterState('free_idle', 2.0);
+            }
+        }
+    }
+}
+
 export function updateDogMission5System(delta) {
     if (!initialized || !dogModel) return;
 
@@ -1455,75 +2292,114 @@ export function updateDogMission5System(delta) {
     }
 
     const dt = Math.min(0.05, Math.max(0.001, delta || 0.016));
-    const shouldBeActive = isMission5DogPhaseActive();
-
-    if (!shouldBeActive && dogState !== 'completed_away') {
-        if (dogModel.visible) {
-            dogModel.visible = false;
-            if (docGroup) docGroup.visible = false;
-            if (docDropRingMesh) docDropRingMesh.visible = false;
-            if (dogContactShadow) dogContactShadow.visible = false;
-            dogState = 'hidden';
-        }
-        return;
+    const phase = getDogLifecyclePhase();
+    if (phase !== lastLifecyclePhase) {
+        syncDogMission5VisibilityAndPhase({ resetPosition: false });
     }
 
-    if (shouldBeActive && dogState === 'hidden') {
-        syncDogMission5VisibilityAndPhase({ resetPosition: true });
-    }
+    const isFreePhase = phase === 'free_initial' || phase === 'free_post';
+    const player = runtimeState.player;
+    const playerDist = player
+        ? Math.hypot(player.position.x - dogModel.position.x, player.position.z - dogModel.position.z)
+        : 999;
 
-    if (dogMixer) {
-        dogMixer.update(dt);
-    }
     const elapsed = performance.now() * 0.001;
-    updateProceduralDogMotion(elapsed);
+    const skipMixerForLod = isFreePhase && dogState !== 'post_tug_recover' && playerDist > FREE_ROAM_LOD_DIST;
 
-    if (dogState === 'completed_away') {
-        stateTimer -= dt;
-        const exitX = 224.0;
-        const exitZ = 198.0;
-        if (Math.hypot(exitX - dogModel.position.x, exitZ - dogModel.position.z) > 0.6) {
-            stepDogToward(exitX, exitZ, 5.4, dt, false);
-        }
-        if (docGroup) docGroup.visible = false;
-        if (docDropRingMesh) docDropRingMesh.visible = false;
-        syncDogContactShadow();
-        if (stateTimer <= 0) {
-            dogModel.visible = false;
-            if (dogContactShadow) dogContactShadow.visible = false;
-            dogState = 'hidden';
-        }
-        return;
+    if (dogMixer && !skipMixerForLod) {
+        dogMixer.update(dt);
+        applyProceduralDogBoneOverlay(elapsed);
+    }
+    if (!skipMixerForLod) {
+        updateProceduralDogMotion(elapsed);
     }
 
     if (!dogModel.visible) return;
 
-    if (isInputLocked() && dogState !== 'tug_of_war') {
-        syncDocumentTransform(dt, elapsed);
+    // La recuperación post-tirón siempre termina (incluso tras el 3.er trozo) antes de pasar a recorrido libre
+    if (dogState === 'post_tug_recover') {
+        recoverElapsed += dt;
+        const moveT = Math.min(1, recoverElapsed / 0.40);
+        const easeOut = 1 - (1 - moveT) * (1 - moveT);
+        dogModel.position.lerpVectors(_recoverStartPos, _recoverTargetPos, easeOut);
+        dogModel.position.y = getHeightAt(dogModel.position.x, dogModel.position.z) + dogGroundOffset;
+
+        if (recoverElapsed >= recoverDuration) {
+            if (lastRecoveredPieceNum >= 3) {
+                lastLifecyclePhase = 'free_post';
+                enterFreeRoamFromCurrentPos({ initialTrot: true });
+            } else {
+                beginDocumentPickup({
+                    duration: 0.68,
+                    nextState: 'alert_flee_after_piece',
+                    groundPos: _docDropGroundPos
+                });
+            }
+        }
+        syncDocumentTransform(dt, elapsed, false);
         return;
     }
 
-    const player = runtimeState.player;
-    const playerDist = player
-        ? Math.hypot(player.position.x - dogModel.position.x, player.position.z - dogModel.position.z)
-        : 99;
+    if (isFreePhase) {
+        if (!isInputLocked()) {
+            updateFreeRoamBehavior(dt, playerDist);
+        }
+        syncDocumentTransform(dt, elapsed, skipMixerForLod);
+        return;
+    }
+
+    // Fases de Misión 5 ('m5_prelude' y 'm5_active')
+    if (isInputLocked() && dogState !== 'tug_of_war') {
+        syncDocumentTransform(dt, elapsed, false);
+        return;
+    }
+
+    const isPrelude = phase === 'm5_prelude';
 
     if (drinkWaitCooldown > 0) {
         drinkWaitCooldown -= dt;
     }
 
-    // Sigilo: si el jugador se acerca demasiado antes de pegar la ventosa
+    // Aviso informativo único si el jugador descubre al perro antes de hablar con Monty
+    if (isPrelude && !preludeNoticeShown && playerDist < 16.0) {
+        preludeNoticeShown = true;
+        showMission5Feedback('¡Ese perro lleva un documento en la boca!', 'info', 3400);
+    }
+
+    // Sigilo / trote juguetón si el jugador se acerca demasiado
     if (
         (dogState === 'roam' || dogState === 'play_idle' || isDocumentDroppedState()) &&
         playerDist < STEALTH_FLEE_RADIUS
     ) {
         startFleeToFreshBank(1.9, 2.2);
-        showMission5Feedback('¡Te has acercado demasiado! Mantén algo más de distancia en sigilo.', 'warn', 2800);
+        if (!isPrelude) {
+            showMission5Feedback('¡Te has acercado demasiado! Mantén algo más de distancia en sigilo.', 'warn', 2800);
+        }
     }
 
     stateTimer -= dt;
 
-    if (dogState === 'roam' || dogState === 'alert_flee') {
+    if (dogState === 'pickup_doc') {
+        pickupElapsed += dt;
+        const lookYaw = Math.atan2(
+            _docPickupStartPos.x - dogModel.position.x,
+            _docPickupStartPos.z - dogModel.position.z
+        );
+        dogModel.rotation.y += normalizeAngle(lookYaw - dogModel.rotation.y) * Math.min(1, dt * 10.0);
+        dogModel.position.y = getHeightAt(dogModel.position.x, dogModel.position.z) + dogGroundOffset;
+
+        if (pickupElapsed >= pickupDuration) {
+            if (pickupNextState === 'alert_flee_after_piece') {
+                meadowHopsRemaining = meadowSpots.length > 0 ? 1 : 0;
+                assignNextRoamWaypoint();
+                drinkWaitCooldown = 2.6;
+                enterState('alert_flee', 2.8);
+            } else {
+                assignNextRoamWaypoint();
+                enterState('roam', 6.0);
+            }
+        }
+    } else if (dogState === 'roam' || dogState === 'alert_flee') {
         if (!activeWaypoint) {
             assignNextRoamWaypoint();
         }
@@ -1533,7 +2409,7 @@ export function updateDogMission5System(delta) {
                 : activeWaypoint.pos;
             const dist = Math.hypot(targetPos.x - dogModel.position.x, targetPos.z - dogModel.position.z);
             const speed = dogState === 'alert_flee'
-                ? 5.8
+                ? (isPrelude ? 4.6 : 5.8)
                 : (activeWaypoint.type === 'meadow' ? 3.5 : 3.0);
 
             if (dist > 0.55) {
@@ -1554,9 +2430,9 @@ export function updateDogMission5System(delta) {
                     assignNextRoamWaypoint();
                 }
             } else if (activeWaypoint.type === 'meadow') {
-                // Pausa en la pradera: tras el primer fallo por humedad, a veces suelta el papel para olfatear
                 activeWaypoint = null;
                 const canDropInMeadow =
+                    !isPrelude &&
                     Boolean(gameState.flags?.m05WetGrassFailed) &&
                     !lastDropWasMeadow &&
                     drinkWaitCooldown <= 0 &&
@@ -1578,7 +2454,6 @@ export function updateDogMission5System(delta) {
                     enterState('play_idle', 1.4 + Math.random() * 1.1);
                 }
             } else {
-                // Al llegar a un punto de la orilla, orienta hacia el arroyo y bebe soltando el papel
                 currentSpotIndex = activeWaypoint.index;
                 const lookPt = activeWaypoint.spot?.waterLook;
                 if (lookPt) {
@@ -1588,12 +2463,12 @@ export function updateDogMission5System(delta) {
                     );
                 }
                 activeWaypoint = null;
-                if (drinkWaitCooldown <= 0 || dogState === 'roam') {
+                if (!isPrelude && (drinkWaitCooldown <= 0 || dogState === 'roam')) {
                     lastDropWasMeadow = false;
                     enterState('distracted_drink', 6.0 + Math.random() * 1.3);
                     drinkWaitCooldown = 6.5;
                 } else {
-                    enterState('play_idle', 1.4);
+                    enterState('play_idle', 1.4 + Math.random() * 1.2);
                 }
             }
         }
@@ -1605,7 +2480,7 @@ export function updateDogMission5System(delta) {
                 ? Math.hypot(curBankPos.x - dogModel.position.x, curBankPos.z - dogModel.position.z) < 2.2
                 : false;
 
-            if (nearCurrentBank && meadowHopsRemaining === 0 && drinkWaitCooldown <= 0) {
+            if (!isPrelude && nearCurrentBank && meadowHopsRemaining === 0 && drinkWaitCooldown <= 0) {
                 if (curSpot?.waterLook) {
                     dogModel.rotation.y = Math.atan2(
                         curSpot.waterLook.x - dogModel.position.x,
@@ -1616,31 +2491,84 @@ export function updateDogMission5System(delta) {
                 enterState('distracted_drink', 6.0 + Math.random() * 1.2);
                 drinkWaitCooldown = 6.5;
             } else {
+                if (isPrelude && meadowHopsRemaining === 0 && meadowSpots.length > 0 && Math.random() < 0.65) {
+                    meadowHopsRemaining = 1 + Math.floor(Math.random() * 2);
+                }
                 assignNextRoamWaypoint();
                 enterState('roam', 6.0);
             }
         }
     } else if (dogState === 'distracted_drink') {
         if (stateTimer <= 0) {
-            // Tras beber, sale a corretear 1-2 tramos por la pradera antes de volver a otra orilla
             meadowHopsRemaining = meadowSpots.length > 0 ? (1 + Math.floor(Math.random() * 2)) : 0;
-            assignNextRoamWaypoint();
             drinkWaitCooldown = 2.0;
-            enterState('roam', 6.0);
+            beginDocumentPickup({
+                duration: 0.42,
+                nextState: 'roam',
+                groundPos: docGroup ? docGroup.position : dogModel.position
+            });
         }
     } else if (dogState === 'distracted_meadow') {
         if (stateTimer <= 0) {
-            // Tras soltarlo en la pradera, vuelve hacia la orilla para alternar escenarios
             meadowHopsRemaining = 0;
-            assignNextRoamWaypoint();
             drinkWaitCooldown = 2.0;
-            enterState('roam', 6.0);
+            beginDocumentPickup({
+                duration: 0.42,
+                nextState: 'roam',
+                groundPos: docGroup ? docGroup.position : dogModel.position
+            });
         }
     } else if (dogState === 'tug_of_war') {
         tugActionTimer += dt;
-        // Mantener apoyado firme sobre la orilla
+        tugElapsed += dt;
+
+        // Actualizar dirección hacia el jugador durante el forcejeo
+        if (player) {
+            const px = player.position.x - tugDocOriginPos.x;
+            const pz = player.position.z - tugDocOriginPos.z;
+            if (px * px + pz * pz > 0.04) {
+                tugPullDir.set(px, 0, pz).normalize();
+            }
+        }
+
+        const faceYaw = Math.atan2(tugPullDir.x, tugPullDir.z);
+        dogModel.rotation.y += normalizeAngle(faceYaw - dogModel.rotation.y) * Math.min(1, dt * 12.0);
+
+        if (!tugClamped) {
+            // Abalanzada breve para morder el papel durante la cuenta atrás inicial
+            const lungeX = tugDocOriginPos.x - tugPullDir.x * 0.54;
+            const lungeZ = tugDocOriginPos.z - tugPullDir.z * 0.54;
+            const alpha = Math.min(1, dt * 10.0);
+            const nx = dogModel.position.x + (lungeX - dogModel.position.x) * alpha;
+            const nz = dogModel.position.z + (lungeZ - dogModel.position.z) * alpha;
+            if (!isWaterCollision(nx, nz) && !isPointBlockedForDog(nx, nz, 0.36, { allowNearWater: true })) {
+                dogModel.position.x = nx;
+                dogModel.position.z = nz;
+            }
+            if (tugElapsed >= TUG_POUNCE_DURATION) {
+                tugClamped = true;
+                tugAnchorPos.copy(dogModel.position);
+                applyTugClipForPhase();
+            }
+        } else {
+            // Cede gradualmente hacia el jugador al subir el progreso y retrocede en cada tirón
+            const yieldForward = (tugProgressVal / 100) * 0.35;
+            const recoilBack = tugPhaseName === 'yank'
+                ? 0.29
+                : (tugPhaseName === 'warn' ? 0.10 : (tugPlayerPulling ? -0.05 : 0.0));
+            const targetOffset = yieldForward - recoilBack;
+            tugSmoothedOffset += (targetOffset - tugSmoothedOffset) * (1 - Math.exp(-10 * dt));
+
+            const tx = tugAnchorPos.x + tugPullDir.x * tugSmoothedOffset;
+            const tz = tugAnchorPos.z + tugPullDir.z * tugSmoothedOffset;
+            if (!isWaterCollision(tx, tz) && !isPointBlockedForDog(tx, tz, 0.36, { allowNearWater: true })) {
+                dogModel.position.x = tx;
+                dogModel.position.z = tz;
+            }
+        }
+
         dogModel.position.y = getHeightAt(dogModel.position.x, dogModel.position.z) + dogGroundOffset;
     }
 
-    syncDocumentTransform(dt, elapsed);
+    syncDocumentTransform(dt, elapsed, false);
 }
